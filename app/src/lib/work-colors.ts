@@ -5,6 +5,7 @@
 export const WORK_COLORS: { prefix: string; label: string; color: string }[] = [
   { prefix: "/sales-vouchers", label: "売上伝票", color: "#e0f2fe" }, // 薄い水色
   { prefix: "/billing-closings", label: "請求更新（請求書の作成）", color: "#dcfce7" }, // 薄緑
+  { prefix: "/invoices", label: "請求書発行", color: "#dcfce7" }, // 薄緑（請求更新と同じ請求の作業）
   { prefix: "/products", label: "商品マスタ", color: "#fef9c3" }, // 薄い黄色
   { prefix: "/purchase-vouchers", label: "仕入伝票", color: "#fce7f3" }, // 薄いピンク
   { prefix: "/receipt-vouchers", label: "入金伝票", color: "#efe4d4" }, // 薄い茶色

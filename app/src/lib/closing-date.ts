@@ -28,3 +28,16 @@ export function todayInJapan(now: Date = new Date()): { y: number; m: number; d:
   const get = (t: string) => Number(parts.find((p) => p.type === t)?.value);
   return { y: get("year"), m: get("month"), d: get("day") };
 }
+
+// 指定した月（m は1〜12）の締め日を YYYY-MM-DD で返す。締日がその月の日数を超える場合は月末。
+// 例: 締日20・2026年12月 → 2026-12-20、締日31・2027年2月 → 2027-02-28
+export function closingDateOfMonth(closingDay: number, y: number, m: number): string {
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const d = Math.min(closingDay, last);
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+// 締日の表示（31以上は月末締め）
+export function closingDayLabel(closingDay: number): string {
+  return closingDay >= 31 ? "月末締め" : `${closingDay}日締め`;
+}

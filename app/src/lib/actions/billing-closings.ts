@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { acquireClosingLock } from "@/lib/closing-lock";
-import { closingTaxAmount } from "@/lib/closing-tax";
+import { computeBillingAmounts, lastBillingRecord, toDateOnly } from "@/lib/billing-calc";
 import type { Prisma } from "@/generated/prisma/client";
 
 type TxClient = Prisma.TransactionClient;
@@ -32,17 +32,6 @@ export type BillingPreviewResult = {
   error?: string;
 };
 
-function addDays(date: Date, days: number): Date {
-  const d = new Date(date);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d;
-}
-
-function toDateOnly(d: string): Date {
-  // YYYY-MM-DD をUTC日付として扱う（タイムゾーンのずれで前日/翌日にならないようにする）
-  return new Date(`${d}T00:00:00.000Z`);
-}
-
 async function computeItems(
   client: TxClient,
   closingDay: ClosingDayFilter,
@@ -67,12 +56,7 @@ async function computeItems(
     const effectiveClosingDay = root.closing_day ?? defaultClosingDay;
     if (closingDay !== "all" && effectiveClosingDay !== closingDay) continue;
 
-    const groupCodes = [root.code, ...root.other_customers.map((c) => c.code)];
-
-    const prevRecord = await client.billing_records.findFirst({
-      where: { customer_code: root.code, billing_closings: { is_reversed: false } },
-      orderBy: { period_to: "desc" },
-    });
+    const prevRecord = await lastBillingRecord(client, root.code);
 
     // 基準日が前回締めの終了日以前なら、その期間は締め済み。もう一度締めると前回請求残だけの
     // 実績（＝同じ金額の請求書）が重複して作られてしまうため対象外にする。
@@ -81,46 +65,9 @@ async function computeItems(
       continue;
     }
 
-    const periodFrom = prevRecord ? addDays(prevRecord.period_to, 1) : null;
-    const periodTo = asOfDate;
+    const a = await computeBillingAmounts(client, root, asOfDate, prevRecord);
 
-    const salesByRate = await client.sales_vouchers.groupBy({
-      by: ["tax_rate"],
-      where: {
-        customer_code: { in: groupCodes },
-        is_billed: false,
-        voucher_date: { lte: periodTo },
-      },
-      _sum: { sales_amount: true, tax_amount: true },
-      _count: { _all: true },
-    });
-
-    const receiptAgg = await client.receipt_vouchers.aggregate({
-      where: {
-        customer_code: { in: groupCodes },
-        voucher_date: {
-          lte: periodTo,
-          ...(periodFrom ? { gte: periodFrom } : {}),
-        },
-      },
-      _sum: { subtotal_amount: true },
-    });
-
-    const previousBalance = prevRecord ? Number(prevRecord.billed_amount) : Number(root.opening_balance ?? 0);
-    const salesAmount = salesByRate.reduce((a, g) => a + Number(g._sum.sales_amount ?? 0), 0);
-    const taxAmount = closingTaxAmount(
-      salesByRate.map((g) => ({
-        rate: Number(g.tax_rate),
-        subtotal: Number(g._sum.sales_amount ?? 0),
-        voucherTax: Number(g._sum.tax_amount ?? 0),
-      })),
-      root.calc_method,
-      root.rounding_method,
-    );
-    const receiptAmount = Number(receiptAgg._sum.subtotal_amount ?? 0);
-    const billedAmount = previousBalance + salesAmount + taxAmount - receiptAmount;
-
-    if (previousBalance === 0 && salesAmount === 0 && taxAmount === 0 && receiptAmount === 0) {
+    if (a.previous_balance === 0 && a.sales_amount === 0 && a.tax_amount === 0 && a.receipt_amount === 0) {
       skippedZeroCount += 1;
       continue;
     }
@@ -128,15 +75,15 @@ async function computeItems(
     items.push({
       customer_code: root.code,
       customer_name: root.name1,
-      group_codes: groupCodes,
-      period_from: periodFrom ? periodFrom.toISOString().slice(0, 10) : null,
-      period_to: periodTo.toISOString().slice(0, 10),
-      previous_balance: previousBalance,
-      sales_amount: salesAmount,
-      tax_amount: taxAmount,
-      receipt_amount: receiptAmount,
-      billed_amount: billedAmount,
-      voucher_count: salesByRate.reduce((a, g) => a + g._count._all, 0),
+      group_codes: a.group_codes,
+      period_from: a.period_from ? a.period_from.toISOString().slice(0, 10) : null,
+      period_to: a.period_to.toISOString().slice(0, 10),
+      previous_balance: a.previous_balance,
+      sales_amount: a.sales_amount,
+      tax_amount: a.tax_amount,
+      receipt_amount: a.receipt_amount,
+      billed_amount: a.billed_amount,
+      voucher_count: a.voucher_count,
     });
   }
 
