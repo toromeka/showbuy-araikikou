@@ -52,9 +52,10 @@ export type VoucherPlan = {
   closed: boolean; // 売上: 請求確定済み / 仕入: 支払更新済み
 };
 
-type ReceiptPlan = {
+export type ReceiptPlan = {
   voucher_no: string;
   customer_code: string;
+  customer_name: string; // CSVに書かれた得意先名（マスタに無い得意先を登録するとき用）
   voucher_date: string;
   amount: number;
   lines: { category: string; amount: number; note: string | null; bill_due_date: string | null }[];
@@ -384,57 +385,10 @@ export async function planMigration(files: MigrationFiles): Promise<Plan> {
     return purchaseVoucherPlan(g, supplier?.rounding_method ?? 0, rate, staffCodes, g.date <= lastClosing && !hasBlankAmount);
   });
 
-  // --- 入金伝票（金額を、区分そのものの金額・振込手数料・相殺の明細に分ける） ---
-  const receipts: ReceiptPlan[] = [];
-  if (receiptRows.length > 0) {
-    const required = ["伝票日付", "伝票番号", "得意先コード", "区分", "金額"];
-    const missing = required.filter((h) => !(h in receiptRows[0]));
-    if (missing.length > 0) problems.error(`入金伝票のCSVに見出し「${missing.join("」「")}」がありません。`);
-  }
-  const seenReceipts = new Set<string>();
-  for (const [i, r] of receiptRows.entries()) {
-    const where = `入金伝票 ${i + 2}行目`;
-    const noRaw = trimOrNull(r["伝票番号"]);
-    const date = toIsoDate(r["伝票日付"]);
-    const codeRaw = trimOrNull(r["得意先コード"]);
-    const amount = toNumber(r["金額"]);
-    const fee = toNumber(r["手数料"]) ?? 0;
-    const offset = toNumber(r["相殺"]) ?? 0;
-    const category = trimOrNull(r["区分"]);
-    if (!noRaw || !date || !codeRaw || amount === null || Number.isNaN(amount) || Number.isNaN(fee) || Number.isNaN(offset)) {
-      problems.error(`${where}: 伝票番号・伝票日付・得意先コード・金額のいずれかが空か、正しくありません。`);
-      continue;
-    }
-    if (!["振込", "手形", "現金", "相殺", "その他"].includes(category ?? "")) {
-      problems.error(`${where}: 区分「${category ?? ""}」は取り込めません（振込・手形・現金・相殺・その他のみ）。`);
-      continue;
-    }
-    const voucher_no = padNumeric(noRaw, 6);
-    if (seenReceipts.has(voucher_no)) {
-      problems.error(`${where}: 伝票番号${voucher_no}が重複しています。`);
-      continue;
-    }
-    seenReceipts.add(voucher_no);
-    const customer_code = padNumeric(codeRaw, 4);
-    if (!customerMap.has(customer_code)) noteNew(newCustomers, customer_code, trimOrNull(r["得意先名"]) ?? "", date);
-
-    const dueRaw = trimOrNull(r["手形決済日"]);
-    const due = dueRaw ? toIsoDate(dueRaw) : null;
-    if (dueRaw && !due) problems.error(`${where}: 手形決済日「${dueRaw}」の形式が正しくありません。`);
-    const paidOn = trimOrNull(r["入金日付"]);
-    const main = amount - fee - offset;
-    const lines: ReceiptPlan["lines"] = [];
-    if (main !== 0 || (fee === 0 && offset === 0)) {
-      lines.push({
-        category: category === "相殺" ? "その他" : category!,
-        amount: main,
-        note: category === "相殺" ? "相殺" : paidOn ? `入金日 ${paidOn}` : null,
-        bill_due_date: category === "手形" ? due : null,
-      });
-    }
-    if (fee !== 0) lines.push({ category: "その他", amount: fee, note: "振込手数料", bill_due_date: null });
-    if (offset !== 0) lines.push({ category: "その他", amount: offset, note: "相殺", bill_due_date: null });
-    receipts.push({ voucher_no, customer_code, voucher_date: date, amount, lines });
+  // --- 入金伝票 ---
+  const receipts = receiptVoucherPlans(receiptRows, problems);
+  for (const r of receipts) {
+    if (!customerMap.has(r.customer_code)) noteNew(newCustomers, r.customer_code, r.customer_name, r.voucher_date);
   }
 
   // 新しく登録する得意先・仕入先の名前が分からない場合は仮の名前を付ける（後から画面で直せる）
@@ -637,6 +591,95 @@ export async function planMigration(files: MigrationFiles): Promise<Plan> {
   };
 }
 
+// 入金伝票のCSV（1伝票1行）を伝票の形にする。金額を、区分そのものの金額・振込手数料・相殺の明細に分ける。
+// データ移行と日計伝票取込の両方で使う
+export function receiptVoucherPlans(receiptRows: Row[], problems: Problems): ReceiptPlan[] {
+  const receipts: ReceiptPlan[] = [];
+  if (receiptRows.length > 0) {
+    const required = ["伝票日付", "伝票番号", "得意先コード", "区分", "金額"];
+    const missing = required.filter((h) => !(h in receiptRows[0]));
+    if (missing.length > 0) {
+      problems.error(`入金伝票のCSVに見出し「${missing.join("」「")}」がありません。`);
+      return receipts;
+    }
+  }
+  const seenReceipts = new Set<string>();
+  for (const [i, r] of receiptRows.entries()) {
+    const where = `入金伝票 ${i + 2}行目`;
+    const noRaw = trimOrNull(r["伝票番号"]);
+    const date = toIsoDate(r["伝票日付"]);
+    const codeRaw = trimOrNull(r["得意先コード"]);
+    const amount = toNumber(r["金額"]);
+    const fee = toNumber(r["手数料"]) ?? 0;
+    const offset = toNumber(r["相殺"]) ?? 0;
+    const category = trimOrNull(r["区分"]);
+    if (!noRaw || !date || !codeRaw || amount === null || Number.isNaN(amount) || Number.isNaN(fee) || Number.isNaN(offset)) {
+      problems.error(`${where}: 伝票番号・伝票日付・得意先コード・金額のいずれかが空か、正しくありません。`);
+      continue;
+    }
+    if (!["振込", "手形", "現金", "相殺", "その他"].includes(category ?? "")) {
+      problems.error(`${where}: 区分「${category ?? ""}」は取り込めません（振込・手形・現金・相殺・その他のみ）。`);
+      continue;
+    }
+    const voucher_no = padNumeric(noRaw, 6);
+    if (seenReceipts.has(voucher_no)) {
+      problems.error(`${where}: 伝票番号${voucher_no}が重複しています。`);
+      continue;
+    }
+    seenReceipts.add(voucher_no);
+    const customer_code = padNumeric(codeRaw, 4);
+
+    const dueRaw = trimOrNull(r["手形決済日"]);
+    const due = dueRaw ? toIsoDate(dueRaw) : null;
+    if (dueRaw && !due) problems.error(`${where}: 手形決済日「${dueRaw}」の形式が正しくありません。`);
+    const paidOn = trimOrNull(r["入金日付"]);
+    const main = amount - fee - offset;
+    const lines: ReceiptPlan["lines"] = [];
+    if (main !== 0 || (fee === 0 && offset === 0)) {
+      lines.push({
+        category: category === "相殺" ? "その他" : category!,
+        amount: main,
+        note: category === "相殺" ? "相殺" : paidOn ? `入金日 ${paidOn}` : null,
+        bill_due_date: category === "手形" ? due : null,
+      });
+    }
+    if (fee !== 0) lines.push({ category: "その他", amount: fee, note: "振込手数料", bill_due_date: null });
+    if (offset !== 0) lines.push({ category: "その他", amount: offset, note: "相殺", bill_due_date: null });
+    receipts.push({ voucher_no, customer_code, customer_name: trimOrNull(r["得意先名"]) ?? "", voucher_date: date, amount, lines });
+  }
+  return receipts;
+}
+
+// 入金伝票の登録（データ移行・日計伝票取込）
+export async function insertReceiptVouchers(tx: Prisma.TransactionClient, receipts: ReceiptPlan[], userId: string | null) {
+  for (let i = 0; i < receipts.length; i += 500) {
+    const part = receipts.slice(i, i + 500);
+    const created = await tx.receipt_vouchers.createManyAndReturn({
+      data: part.map((r) => ({
+        voucher_no: r.voucher_no,
+        customer_code: r.customer_code,
+        voucher_date: toDate(r.voucher_date),
+        subtotal_amount: r.amount,
+        created_by: userId,
+      })),
+      select: { id: true, voucher_no: true },
+    });
+    const idOf = new Map(created.map((c) => [c.voucher_no, c.id]));
+    await tx.receipt_voucher_lines.createMany({
+      data: part.flatMap((r) =>
+        r.lines.map((l, n) => ({
+          voucher_id: idOf.get(r.voucher_no)!,
+          line_no: n + 1,
+          category: l.category,
+          amount: l.amount,
+          note: l.note,
+          bill_due_date: l.bill_due_date ? toDate(l.bill_due_date) : null,
+        })),
+      ),
+    });
+  }
+}
+
 // ---------------------------------------------------------------------------
 // 取り込みの実行（1つのトランザクションで行い、途中で失敗したら何も登録しない）
 // ---------------------------------------------------------------------------
@@ -658,31 +701,7 @@ export async function executeMigration(files: MigrationFiles, userId: string | n
       await insertPurchaseVouchers(tx, plan.purchases, userId);
 
       // 4. 入金伝票
-      for (const part of chunk(plan.receipts, 500)) {
-        const created = await tx.receipt_vouchers.createManyAndReturn({
-          data: part.map((r) => ({
-            voucher_no: r.voucher_no,
-            customer_code: r.customer_code,
-            voucher_date: toDate(r.voucher_date),
-            subtotal_amount: r.amount,
-            created_by: userId,
-          })),
-          select: { id: true, voucher_no: true },
-        });
-        const idOf = new Map(created.map((c) => [c.voucher_no, c.id]));
-        await tx.receipt_voucher_lines.createMany({
-          data: part.flatMap((r) =>
-            r.lines.map((l, i) => ({
-              voucher_id: idOf.get(r.voucher_no)!,
-              line_no: i + 1,
-              category: l.category,
-              amount: l.amount,
-              note: l.note,
-              bill_due_date: l.bill_due_date ? toDate(l.bill_due_date) : null,
-            })),
-          ),
-        });
-      }
+      await insertReceiptVouchers(tx, plan.receipts, userId);
 
       // 5. 請求更新の再現（締日・基準日ごとに1回分の請求更新として登録する）
       const closingIds = new Map<string, bigint>();
