@@ -5,6 +5,7 @@ import { DOC_TYPES, type DocType } from "@/lib/print/labels";
 import { deliveryNotePdf } from "@/lib/print/delivery-note";
 import { quotationPdf } from "@/lib/print/quotation";
 import { invoicePdf } from "@/lib/print/invoice";
+import { draftInvoiceAmounts, parseInvoiceTarget } from "@/lib/invoice-lookup";
 
 // 事務所のプリンター（Canon iR-ADV C3520III）の指定カセットへの直接印刷。
 // 画面の「印刷する」で印刷の依頼（print_jobs）を登録し、事務所の「印刷係」のパソコン
@@ -32,6 +33,7 @@ export async function renderPrintPdf(docType: string, targetId: string): Promise
 
 // 画面表示用の依頼名（例: 納品書 152445）。対象が見つからなければ null
 export async function printTitle(docType: DocType, targetId: string): Promise<string | null> {
+  if (docType === "invoice") return invoiceTitle(targetId);
   if (!/^\d+$/.test(targetId)) return null;
   const id = BigInt(targetId);
   if (docType === "delivery_note") {
@@ -42,8 +44,19 @@ export async function printTitle(docType: DocType, targetId: string): Promise<st
     const q = await prisma.quotations.findUnique({ where: { id }, include: { customers: true } });
     return q ? `見積書 ${q.voucher_no}（${q.customers.name1}）` : null;
   }
-  const r = await prisma.billing_records.findUnique({ where: { id }, include: { customers: true } });
-  return r ? `請求書 ${r.period_to.toISOString().slice(0, 10)}締（${r.customers.name1}）` : null;
+  return null;
+}
+
+async function invoiceTitle(targetId: string): Promise<string | null> {
+  const target = parseInvoiceTarget(targetId);
+  if (!target) return null;
+  if (target.kind === "record") {
+    const r = await prisma.billing_records.findUnique({ where: { id: target.recordId }, include: { customers: true } });
+    return r ? `請求書 ${r.period_to.toISOString().slice(0, 10)}締（${r.customers.name1}）` : null;
+  }
+  // 請求更新前の仮の請求書（締め日が請求更新済みの期間に入っていれば、確定した請求書を印刷してもらう）
+  const found = await draftInvoiceAmounts(target.customerCode, target.closingDate);
+  return found ? `請求書（仮） ${target.closingDate}締（${found.root.name1}）` : null;
 }
 
 export async function cassetteFor(docType: DocType): Promise<number> {

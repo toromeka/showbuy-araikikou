@@ -15,6 +15,7 @@ const NAV_ITEMS = [
   { href: "/daily-import", label: "日計伝票取込" },
   { href: "/quotations", label: "見積書" },
   { href: "/billing-closings", label: "請求更新" },
+  { href: "/invoices", label: "請求書発行" },
   { href: "/payment-closings", label: "仕入支払更新" },
   { href: "/inventory-ledger", label: "商品受払台帳" },
   { href: "/customers", label: "得意先マスタ" },
