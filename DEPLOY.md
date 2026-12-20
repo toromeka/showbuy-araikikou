@@ -63,6 +63,7 @@ gh repo create <リポジトリ名> --private --source=. --remote=origin --push
 - `DATABASE_URL` : 手順3でコピーしたPostgreSQLの接続文字列
 - `AUTH_SECRET` : `openssl rand -base64 32` などで生成したランダム文字列
 - `DATABASE_POOL_MAX`（任意）: 同時アクセスが多い場合の接続プール上限。既定20
+- `ANTHROPIC_API_KEY`（任意）: スキャンした仕入伝票の取り込み（PDFの読み取り）に使うAnthropicのAPIキー。設定しない間は読み取りの機能だけが使えません。読み取った量に応じて料金がかかります
 
 ### 5. スキーマとシードデータを投入する
 
