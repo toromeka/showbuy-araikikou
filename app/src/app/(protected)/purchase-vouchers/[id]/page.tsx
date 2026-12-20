@@ -65,6 +65,16 @@ export default async function PurchaseVoucherDetailPage({
           <dd className="text-slate-800">{voucher.staff ? `${voucher.staff.code} - ${voucher.staff.name}` : "-"}</dd>
           <dt className="text-slate-500">消費税率</dt>
           <dd className="text-slate-800">{voucher.tax_rate.toString()}%</dd>
+          {(voucher.scan_import_no || voucher.supplier_voucher_no) && (
+            <>
+              <dt className="text-slate-500">先方伝票番号</dt>
+              <dd className="text-slate-800">{voucher.supplier_voucher_no || "-"}</dd>
+              <dt className="text-slate-500">取込番号</dt>
+              <dd className="font-mono text-slate-800" data-testid="scan-import-no">
+                {voucher.scan_import_no || "-"}
+              </dd>
+            </>
+          )}
           <dt className="text-slate-500">摘要</dt>
           <dd className="text-slate-800 sm:col-span-3">{voucher.remarks || "-"}</dd>
         </dl>

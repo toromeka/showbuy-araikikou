@@ -49,6 +49,54 @@ CREATE TABLE IF NOT EXISTS print_jobs (
   `
 CREATE INDEX IF NOT EXISTS idx_print_jobs_status ON print_jobs(status, id)
   `,
+  `
+-- スキャンした仕入伝票の取り込み（2026-12）。アップロードしたPDFそのもの（確認画面で原本と見比べるため保存する）
+CREATE TABLE IF NOT EXISTS scan_import_files (
+    id              BIGSERIAL PRIMARY KEY,
+    file_name       VARCHAR(200) NOT NULL,
+    pdf             BYTEA NOT NULL,
+    page_count      INTEGER,
+    uploaded_by     UUID REFERENCES users(id),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+)
+  `,
+  `
+-- PDFから読み取った仕入伝票1枚分の下書き。確認・修正してから仕入伝票として登録する
+CREATE TABLE IF NOT EXISTS scan_purchase_drafts (
+    id                  BIGSERIAL PRIMARY KEY,
+    file_id             BIGINT NOT NULL REFERENCES scan_import_files(id) ON DELETE CASCADE,
+    import_no           VARCHAR(15) NOT NULL UNIQUE, -- 取込番号（通し番号。例: S000123。CSVと登録した仕入伝票にも残す）
+    seq_in_file         SMALLINT NOT NULL,          -- そのPDFの中で何枚目の伝票か
+    page_from           SMALLINT,                   -- PDFの何ページ目から
+    page_to             SMALLINT,                   -- 何ページ目まで
+    status              VARCHAR(12) NOT NULL DEFAULT 'draft', -- draft（未登録）/ registered（登録済み）/ discarded（取り込まない）
+    supplier_name_read  VARCHAR(120),               -- 伝票から読み取った仕入先名
+    supplier_phone_read VARCHAR(40),                -- 伝票から読み取った仕入先の電話・FAX
+    supplier_code       VARCHAR(10) REFERENCES suppliers(code), -- 仕入先マスタとの突き合わせ結果（確認画面で直せる）
+    voucher_date        DATE,
+    supplier_voucher_no VARCHAR(40),                -- 先方の伝票番号
+    printed_subtotal    NUMERIC(14,2),              -- 伝票に印字された税抜金額・消費税・合計（照合用）
+    printed_tax         NUMERIC(14,2),
+    printed_total       NUMERIC(14,2),
+    lines               JSONB NOT NULL DEFAULT '[]', -- 読み取った明細 [{product_name, spec, quantity, unit, unit_price, amount, note}]
+    reading_notes       TEXT,                       -- 読み取りで気になった点（読めなかった箇所など）
+    purchase_voucher_id BIGINT REFERENCES purchase_vouchers(id) ON DELETE SET NULL,
+    created_by          UUID REFERENCES users(id),
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    registered_at       TIMESTAMPTZ
+)
+  `,
+  `
+CREATE INDEX IF NOT EXISTS idx_scan_purchase_drafts_status ON scan_purchase_drafts(status, id)
+  `,
+  `
+-- スキャンした仕入伝票から登録した仕入伝票に、取込番号と先方の伝票番号を残す
+ALTER TABLE purchase_vouchers ADD COLUMN IF NOT EXISTS scan_import_no VARCHAR(15)
+  `,
+  `
+ALTER TABLE purchase_vouchers ADD COLUMN IF NOT EXISTS supplier_voucher_no VARCHAR(40)
+  `,
 ];
 
 export async function applySchemaUpgrades(): Promise<void> {

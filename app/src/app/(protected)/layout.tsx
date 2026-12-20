@@ -13,6 +13,7 @@ const NAV_ITEMS = [
   { href: "/receipt-vouchers", label: "入金伝票" },
   { href: "/payment-vouchers", label: "支払伝票" },
   { href: "/daily-import", label: "日計伝票取込" },
+  { href: "/scan-import", label: "スキャン仕入取込" },
   { href: "/quotations", label: "見積書" },
   { href: "/billing-closings", label: "請求更新" },
   { href: "/invoices", label: "請求書発行" },
