@@ -28,7 +28,7 @@ page.on("dialog", (d) => {
 
 async function executeClosing(asOf) {
   await page.goto(`${BASE_URL}/billing-closings/new`);
-  await page.locator("select").selectOption("31");
+  await page.locator("select").first().selectOption("31");
   await page.fill('input[type="date"]', asOf);
   await page.click('button:has-text("プレビュー")');
   await page.waitForSelector("text=プレビュー結果", { timeout: 15000 });

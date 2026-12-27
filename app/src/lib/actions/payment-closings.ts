@@ -5,6 +5,8 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { acquireClosingLock } from "@/lib/closing-lock";
 import { closingTaxAmount } from "@/lib/closing-tax";
+import { BatchPreviewRollback, batchSteps, type BatchResult, type BatchStepSummary } from "@/lib/closing-batch";
+import { todayInJapan } from "@/lib/closing-date";
 import type { Prisma } from "@/generated/prisma/client";
 
 type TxClient = Prisma.TransactionClient;
@@ -152,6 +154,46 @@ export type PaymentClosingActionResult = { id?: string; error?: string };
 
 const PAYMENT_CLOSING_LOCK_KEY = "payment_closing";
 
+// 1回分の仕入支払更新（締日・基準日）を、渡されたトランザクションの中で実行する。対象が無ければ何もしない
+async function runPaymentClosingStep(tx: TxClient, closingDay: ClosingDayFilter, asOfDate: string, userId: string | null) {
+  const { items, skippedClosedCount } = await computeItems(tx, closingDay, asOfDate);
+  if (items.length === 0) return { closingId: null, items, skippedClosedCount };
+
+  const closing = await tx.payment_closings.create({
+    data: {
+      closing_day: closingDay === "all" ? 0 : closingDay,
+      as_of_date: toDateOnly(asOfDate),
+      executed_by: userId,
+    },
+  });
+
+  for (const item of items) {
+    await tx.payment_records.create({
+      data: {
+        closing_id: closing.id,
+        supplier_code: item.supplier_code,
+        period_from: item.period_from ? toDateOnly(item.period_from) : null,
+        period_to: toDateOnly(item.period_to),
+        previous_balance: item.previous_balance,
+        purchase_amount: item.purchase_amount,
+        tax_amount: item.tax_amount,
+        payment_amount: item.payment_amount,
+        payable_amount: item.payable_amount,
+      },
+    });
+
+    await tx.purchase_vouchers.updateMany({
+      where: {
+        supplier_code: item.supplier_code,
+        is_settled: false,
+        voucher_date: { lte: toDateOnly(item.period_to) },
+      },
+      data: { is_settled: true },
+    });
+  }
+  return { closingId: closing.id, items, skippedClosedCount };
+}
+
 export async function executePaymentClosing(
   closingDay: ClosingDayFilter,
   asOfDate: string,
@@ -164,51 +206,104 @@ export async function executePaymentClosing(
   try {
     const closingId = await prisma.$transaction(async (tx) => {
       await acquireClosingLock(tx, PAYMENT_CLOSING_LOCK_KEY);
-      const { items } = await computeItems(tx, closingDay, asOfDate);
-      if (items.length === 0) {
+      const { closingId } = await runPaymentClosingStep(tx, closingDay, asOfDate, userId);
+      if (closingId === null) {
         throw new Error("対象となる仕入先がありません（未払の仕入・残高がある仕入先が見つからないか、指定の基準日までは締め済みです）。");
       }
-
-      const closing = await tx.payment_closings.create({
-        data: {
-          closing_day: closingDay === "all" ? 0 : closingDay,
-          as_of_date: toDateOnly(asOfDate),
-          executed_by: userId,
-        },
-      });
-
-      for (const item of items) {
-        await tx.payment_records.create({
-          data: {
-            closing_id: closing.id,
-            supplier_code: item.supplier_code,
-            period_from: item.period_from ? toDateOnly(item.period_from) : null,
-            period_to: toDateOnly(item.period_to),
-            previous_balance: item.previous_balance,
-            purchase_amount: item.purchase_amount,
-            tax_amount: item.tax_amount,
-            payment_amount: item.payment_amount,
-            payable_amount: item.payable_amount,
-          },
-        });
-
-        await tx.purchase_vouchers.updateMany({
-          where: {
-            supplier_code: item.supplier_code,
-            is_settled: false,
-            voucher_date: { lte: toDateOnly(item.period_to) },
-          },
-          data: { is_settled: true },
-        });
-      }
-
-      return closing.id;
+      return closingId;
     });
 
     revalidatePath("/payment-closings");
     return { id: closingId.toString() };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "仕入支払更新の実行に失敗しました。" };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// まとめて実行: 開始の月〜終了の月の締め日ごとに、古い順に仕入支払更新を続けて行う（src/lib/closing-batch.ts）。
+// 仕入先ごとに、その仕入先の締日の締め日で締める（締日「すべて」のときも、締日ごとに分けて締める）。
+// 締め日ごとに1件の仕入支払更新になるので、履歴に月ごとに残り、新しいものから順に取り消せる。
+// 全部を1つのトランザクションで行い、途中で失敗したら何も締めない。
+// ---------------------------------------------------------------------------
+
+async function closingDaysOf(tx: TxClient, closingDay: ClosingDayFilter): Promise<number[]> {
+  if (closingDay !== "all") return [closingDay];
+  const settings = await tx.company_settings.findUnique({ where: { id: 1 } });
+  const suppliers = await tx.suppliers.findMany({ where: { is_active: true }, select: { closing_day: true } });
+  return [...new Set(suppliers.map((s) => s.closing_day ?? settings?.default_closing_day ?? 31))].sort((a, b) => a - b);
+}
+
+async function runPaymentClosingBatch(
+  tx: TxClient,
+  closingDay: ClosingDayFilter,
+  fromMonth: string,
+  toMonth: string,
+  userId: string | null,
+): Promise<BatchResult> {
+  const t = todayInJapan();
+  const today = `${t.y}-${String(t.m).padStart(2, "0")}-${String(t.d).padStart(2, "0")}`;
+  const plan = batchSteps(await closingDaysOf(tx, closingDay), fromMonth, toMonth, today);
+  if (plan.error) return { steps: [], excludedFuture: [], error: plan.error };
+  const steps: BatchStepSummary[] = [];
+  for (const step of plan.steps) {
+    const r = await runPaymentClosingStep(tx, step.closingDay, step.asOfDate, userId);
+    const sum = (f: (i: PaymentPreviewItem) => number) => r.items.reduce((a, i) => a + f(i), 0);
+    steps.push({
+      closing_day: step.closingDay,
+      as_of_date: step.asOfDate,
+      count: r.items.length,
+      skipped_closed: r.skippedClosedCount,
+      previous_balance: sum((i) => i.previous_balance),
+      amount: sum((i) => i.purchase_amount),
+      tax_amount: sum((i) => i.tax_amount),
+      paid_amount: sum((i) => i.payment_amount),
+      balance: sum((i) => i.payable_amount),
+      ...(r.closingId !== null ? { closing_id: r.closingId.toString() } : {}),
+    });
+  }
+  return { steps, excludedFuture: plan.excludedFuture };
+}
+
+const BATCH_TX = { timeout: 10 * 60 * 1000, maxWait: 30 * 1000 };
+
+// まとめて実行のプレビュー。実際に締めてみて結果を集め、最後に取り消す（DBには何も残らない）
+export async function previewPaymentClosingBatch(closingDay: ClosingDayFilter, fromMonth: string, toMonth: string): Promise<BatchResult> {
+  const session = await auth();
+  if (!session?.user) return { steps: [], excludedFuture: [], error: "ログインが必要です。" };
+  let excludedFuture: BatchResult["excludedFuture"] = [];
+  try {
+    await prisma.$transaction(async (tx) => {
+      const r = await runPaymentClosingBatch(tx, closingDay, fromMonth, toMonth, null);
+      if (r.error) throw new Error(r.error);
+      excludedFuture = r.excludedFuture;
+      throw new BatchPreviewRollback(r.steps);
+    }, BATCH_TX);
+    return { steps: [], excludedFuture: [] };
+  } catch (e) {
+    if (e instanceof BatchPreviewRollback) return { steps: e.result, excludedFuture };
+    return { steps: [], excludedFuture: [], error: e instanceof Error ? e.message : "集計に失敗しました。" };
+  }
+}
+
+export async function executePaymentClosingBatch(closingDay: ClosingDayFilter, fromMonth: string, toMonth: string): Promise<BatchResult> {
+  const session = await auth();
+  if (!session?.user) return { steps: [], excludedFuture: [], error: "ログインが必要です。" };
+  const userId: string | null = session.user.id ?? null;
+  try {
+    const r = await prisma.$transaction(async (tx) => {
+      await acquireClosingLock(tx, PAYMENT_CLOSING_LOCK_KEY);
+      const r = await runPaymentClosingBatch(tx, closingDay, fromMonth, toMonth, userId);
+      if (r.error) throw new Error(r.error);
+      if (!r.steps.some((s) => s.count > 0)) {
+        throw new Error("締める仕入先がありません（指定の月まで締め済みか、未払の仕入・残高がある仕入先が見つかりません）。");
+      }
+      return r;
+    }, BATCH_TX);
+    revalidatePath("/payment-closings");
+    return r;
+  } catch (e) {
+    return { steps: [], excludedFuture: [], error: e instanceof Error ? e.message : "仕入支払更新の実行に失敗しました。" };
   }
 }
 
