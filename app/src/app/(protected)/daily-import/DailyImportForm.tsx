@@ -26,19 +26,21 @@ export function DailyImportForm() {
   }
 
   const p = result?.preview;
-  const nothingToImport = !!p && p.sales.toImport === 0 && p.purchases.toImport === 0 && p.receipts.toImport === 0;
+  const nothingToImport =
+    !!p && p.sales.toImport === 0 && p.purchases.toImport === 0 && p.receipts.toImport === 0 && p.payments.toImport === 0;
   const canExecute = !!p && p.errors.length === 0 && !nothingToImport && !result?.executed;
 
   function handleExecute() {
     if (!p) return;
-    if (!confirm(`売上伝票${p.sales.toImport}件・仕入伝票${p.purchases.toImport}件・入金伝票${p.receipts.toImport}件を取り込みます。よろしいですか？`)) return;
+    const counts = `売上伝票${p.sales.toImport}件・仕入伝票${p.purchases.toImport}件・入金伝票${p.receipts.toImport}件・支払伝票${p.payments.toImport}件`;
+    if (!confirm(`${counts}を取り込みます。よろしいですか？`)) return;
     run(executeDailyImportAction);
   }
 
   return (
     <div className="space-y-6">
       <form ref={formRef} onChange={() => setResult(null)} className="rounded-lg border border-slate-200 bg-white p-6">
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-3">
           <label className="block max-w-md">
             <span className="mb-1 block text-xs font-medium text-slate-600">日計伝票のCSV（売上・仕入）</span>
             <input type="file" name="file" accept=".csv,text/csv" className="block w-full text-sm" />
@@ -47,8 +49,12 @@ export function DailyImportForm() {
             <span className="mb-1 block text-xs font-medium text-slate-600">入金伝票のCSV</span>
             <input type="file" name="receipt_file" accept=".csv,text/csv" className="block w-full text-sm" />
           </label>
+          <label className="block max-w-md">
+            <span className="mb-1 block text-xs font-medium text-slate-600">支払伝票のCSV</span>
+            <input type="file" name="payment_file" accept=".csv,text/csv" className="block w-full text-sm" />
+          </label>
         </div>
-        <p className="mt-2 text-xs text-slate-500">どちらか一方だけでも取り込めます。</p>
+        <p className="mt-2 text-xs text-slate-500">どれか1つだけでも取り込めます。</p>
         <div className="mt-4 flex gap-3">
           <button
             type="button"
@@ -85,6 +91,9 @@ export function DailyImportForm() {
           <Link href="/receipt-vouchers" className="ml-4 text-blue-600 hover:underline">
             入金伝票を見る
           </Link>
+          <Link href="/payment-vouchers" className="ml-4 text-blue-600 hover:underline">
+            支払伝票を見る
+          </Link>
         </div>
       )}
 
@@ -108,13 +117,18 @@ export function DailyImportForm() {
                 新しく取り込む伝票はありません（すべて取り込み済みか、内容が違うため取り込まない伝票です）。
               </p>
             )}
-            <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+            <div className="grid gap-6 md:grid-cols-2">
               <SideSummary label="売上伝票" side={p.sales} closedNote="締め済みの期間の日付です。次回の請求更新で、その回の請求に含まれます。" />
               <SideSummary label="仕入伝票" side={p.purchases} closedNote="支払更新済みの期間の日付です。次回の仕入支払更新で、その回の支払に含まれます。" />
               <SideSummary
                 label="入金伝票"
                 side={p.receipts}
                 closedNote="請求更新済みの期間の日付です。このままでは請求書の「今回入金額」に入りません。請求に反映するには、その得意先の請求更新を取り消して、実行し直してください。"
+              />
+              <SideSummary
+                label="支払伝票"
+                side={p.payments}
+                closedNote="支払更新済みの期間の日付です。このままでは仕入支払更新の「支払額」に入りません。反映するには、その仕入先の仕入支払更新を取り消して、実行し直してください。"
               />
             </div>
           </section>

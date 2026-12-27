@@ -904,7 +904,7 @@ export async function insertPurchaseVouchers(tx: TxClient, plans: VoucherPlan[],
 // 伝票番号の採番カウンタを、取り込んだ番号の続きから採番されるようにする（今より小さくはしない）
 export async function advanceVoucherSequence(
   tx: TxClient,
-  type: "sales" | "purchase" | "receipt",
+  type: "sales" | "purchase" | "receipt" | "payment",
   voucherNos: string[],
 ): Promise<void> {
   const max = voucherNos.reduce((m, n) => (/^\d+$/.test(n) && BigInt(n) > m ? BigInt(n) : m), BigInt(0));
