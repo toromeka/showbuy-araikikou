@@ -40,6 +40,12 @@ export default async function QuotationDetailPage({
           >
             編集
           </Link>
+          <Link
+            href={`/quotations/new?copy=${id}`}
+            className="rounded border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+          >
+            複製して新規作成
+          </Link>
           <DeleteButton id={id} />
           <PrintButtons docType="quotation" targetId={id} previewHref={`/quotations/${id}/print`} />
           <Link
@@ -94,6 +100,7 @@ export default async function QuotationDetailPage({
         <table className="w-full text-sm">
           <thead className="border-b border-slate-200 text-left text-xs text-slate-500">
             <tr>
+              <th className="w-10 pb-2 text-center">No</th>
               <th className="pb-2">品名</th>
               <th className="pb-2">規格</th>
               <th className="pb-2 text-right">数量</th>
@@ -103,8 +110,9 @@ export default async function QuotationDetailPage({
             </tr>
           </thead>
           <tbody>
-            {quotation.quotation_lines.map((l) => (
+            {quotation.quotation_lines.map((l, i) => (
               <tr key={l.id} className="border-b border-slate-50">
+                <td className="py-2 text-center text-xs text-slate-400">{i + 1}</td>
                 {l.level > 0 ? (
                   <td
                     colSpan={6}
@@ -117,7 +125,13 @@ export default async function QuotationDetailPage({
                   <>
                     <td className="py-2">{l.product_name}</td>
                     <td className="py-2 text-slate-500">{l.spec}</td>
-                    <td className="py-2 text-right">{l.quantity?.toString()}</td>
+                    <td className="py-2 text-right">
+                      {l.quote_price == null && Number(l.quantity ?? 0) === 0 ? (
+                        <span className="text-xs text-slate-300">{l.product_name || l.spec ? "注記" : "空行"}</span>
+                      ) : (
+                        l.quantity?.toString()
+                      )}
+                    </td>
                     <td className="py-2 text-slate-500">{l.unit}</td>
                     <td className="py-2 text-right">
                       {l.quote_price != null ? Number(l.quote_price).toLocaleString() : ""}

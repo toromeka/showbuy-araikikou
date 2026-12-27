@@ -39,49 +39,66 @@ export type QuotationInput = {
 
 export type QuotationActionResult = { id?: string; error?: string };
 
+const num = (v: number | null | undefined): number | null =>
+  v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v);
+
+// 明細の行を保存する形にする。
+// 見本の御見積書と同じく、行には「商品の行」「注記の行（数量も単価も無い、文字だけの行）」「空行」「見出しの行（階層タイプ）」がある。
+// 途中の空行は印刷でも1行空けるため残し、最後の入力行より後ろの空行だけを捨てる。
+// 金額は数量と単価の両方が入っている行だけ計算し、注記・空行・見出しは集計に含めない。
 function computeLines(lines: QuotationLineInput[], isHierarchical: boolean) {
-  const named = lines.filter((l) => l.product_name?.trim());
+  const isEmpty = (l: QuotationLineInput) =>
+    !l.product_name?.trim() && !l.spec?.trim() && !l.product_code?.trim() && num(l.quantity) == null && num(l.quote_price) == null;
+  let last = lines.length - 1;
+  while (last >= 0 && isEmpty(lines[last])) last--;
+  const kept = lines.slice(0, last + 1);
+
   let quoteAmount = 0;
   let costAmount = 0;
 
-  const lineData = named.map((l, idx) => {
-    const level = isHierarchical ? Math.max(0, Number(l.level) || 0) : 0;
-    if (level > 0) {
-      return {
-        line_no: idx + 1,
-        level,
-        product_code: null,
-        product_name: l.product_name.trim(),
-        spec: null,
-        unit: null,
-        quantity: null,
-        cost_price: null,
-        cost_amount: null,
-        quote_price: null,
-        quote_amount: null,
-        gross_profit: null,
-      };
-    }
-    const qty = Number(l.quantity) || 0;
-    const costPrice = Number(l.cost_price) || 0;
-    const quotePrice = Number(l.quote_price) || 0;
-    const costAmt = Math.round(qty * costPrice * 100) / 100;
-    const quoteAmt = Math.round(qty * quotePrice * 100) / 100;
-    costAmount += costAmt;
-    quoteAmount += quoteAmt;
-    return {
+  const lineData = kept.map((l, idx) => {
+    const base = {
       line_no: idx + 1,
+      product_code: null as string | null,
+      product_name: l.product_name?.trim() || null,
+      spec: null as string | null,
+      unit: null as string | null,
+      quantity: null as number | null,
+      cost_price: null as number | null,
+      cost_amount: null as number | null,
+      quote_price: null as number | null,
+      quote_amount: null as number | null,
+      gross_profit: null as number | null,
+    };
+    const level = isHierarchical ? Math.max(0, Number(l.level) || 0) : 0;
+    if (level > 0) return { ...base, level };
+
+    const qty = num(l.quantity);
+    const quotePrice = num(l.quote_price);
+    const costPrice = num(l.cost_price);
+    const common = {
+      ...base,
       level: 0,
-      product_code: l.product_code || null,
-      product_name: l.product_name.trim(),
-      spec: l.spec || null,
-      unit: l.unit || null,
-      quantity: qty,
-      cost_price: l.cost_price != null ? costPrice : null,
+      product_code: l.product_code?.trim() || null,
+      spec: l.spec?.trim() || null,
+      unit: l.unit?.trim() || null,
+    };
+    // 注記・空行（数量も単価も無い行）は文字だけを持つ
+    if (qty == null && quotePrice == null) return common;
+
+    const q = qty ?? 0;
+    const quoteAmt = quotePrice != null ? Math.round(q * quotePrice * 100) / 100 : null;
+    const costAmt = costPrice != null ? Math.round(q * costPrice * 100) / 100 : null;
+    quoteAmount += quoteAmt ?? 0;
+    costAmount += costAmt ?? 0;
+    return {
+      ...common,
+      quantity: q,
+      cost_price: costPrice,
       cost_amount: costAmt,
-      quote_price: l.quote_price != null ? quotePrice : null,
+      quote_price: quotePrice,
       quote_amount: quoteAmt,
-      gross_profit: quoteAmt - costAmt,
+      gross_profit: quoteAmt != null ? quoteAmt - (costAmt ?? 0) : null,
     };
   });
 
@@ -91,8 +108,14 @@ function computeLines(lines: QuotationLineInput[], isHierarchical: boolean) {
 async function validateInput(input: QuotationInput): Promise<string | null> {
   if (!input.customer_code) return "得意先を選択してください。";
   if (!input.quotation_date) return "見積日を入力してください。";
-  const namedLines = input.lines.filter((l) => l.product_name?.trim());
+  const namedLines = input.lines.filter((l) => l.product_name?.trim() || l.spec?.trim());
   if (namedLines.length === 0) return "明細を1行以上入力してください（品名が必要です）。";
+  for (const [i, l] of input.lines.entries()) {
+    if (input.is_hierarchical && Number(l.level) > 0) continue;
+    if (num(l.quote_price) != null && num(l.quantity) == null) return `${i + 1}行目: 単価が入っているので、数量も入力してください。`;
+    if ((num(l.quantity) != null || num(l.quote_price) != null) && !l.product_name?.trim())
+      return `${i + 1}行目: 品名を入力してください。`;
+  }
   const customer = await prisma.customers.findUnique({ where: { code: input.customer_code } });
   if (!customer) return "指定された得意先が見つかりません。";
   const productError = await checkProductCodes(input.lines);
@@ -225,4 +248,32 @@ export async function deleteQuotation(id: string): Promise<{ error?: string }> {
   await prisma.quotations.delete({ where: { id: BigInt(id) } });
   revalidatePath("/quotations");
   return {};
+}
+
+export type QuotationConditions = {
+  voucher_no: string;
+  delivery_place: string | null;
+  payment_terms: string | null;
+  delivery_terms: string | null;
+  freight_terms: string | null;
+  valid_until_text: string | null;
+};
+
+// 得意先の前回の見積書の条件（受渡場所・支払条件・納期・荷造運賃・有効期限）。入力画面の「前回の条件を入れる」で使う。
+export async function lastQuotationConditions(customerCode: string): Promise<QuotationConditions | null> {
+  const session = await auth();
+  if (!session?.user || !customerCode) return null;
+  const q = await prisma.quotations.findFirst({
+    where: { customer_code: customerCode },
+    orderBy: [{ quotation_date: "desc" }, { id: "desc" }],
+    select: {
+      voucher_no: true,
+      delivery_place: true,
+      payment_terms: true,
+      delivery_terms: true,
+      freight_terms: true,
+      valid_until_text: true,
+    },
+  });
+  return q;
 }

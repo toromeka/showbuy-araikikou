@@ -114,15 +114,14 @@ try {
 
   // 2. 見積書を作成 → 見積書PDF
   await page.goto(`${BASE_URL}/quotations/new`);
-  await page.waitForSelector('input[placeholder*="F8で検索"]');
-  await page.fill('input[placeholder*="F8で検索"]', CUSTOMER_CODE);
-  await page.fill('input[placeholder="案件名 1行目"]', "帳票出力テスト案件");
+  await page.waitForSelector('input[placeholder="コード"]');
+  await page.fill('input[placeholder="コード"]', CUSTOMER_CODE);
+  await page.fill('input[aria-label="案件名"]', "帳票出力テスト案件");
   const qRow = page.locator("tbody tr").first();
   await qRow.locator('input[placeholder*="品名"]').fill("帳票出力テスト部材");
-  const qNumberInputs = qRow.locator('input[type="number"]');
-  await qNumberInputs.nth(0).fill("3"); // 数量
-  await qNumberInputs.nth(1).fill("500"); // 原価単価
-  await qNumberInputs.nth(2).fill("800"); // 見積単価
+  await qRow.locator('input[aria-label="数量"]').fill("3");
+  await qRow.locator('input[aria-label="単価"]').fill("800");
+  await qRow.locator('input[aria-label="原価単価"]').fill("500");
   await page.click('button:has-text("保存")');
   await page.waitForURL(/\/quotations\/\d+$/, { timeout: 15000 });
   const quotationUrl = page.url();
