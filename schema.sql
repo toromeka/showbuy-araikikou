@@ -532,6 +532,7 @@ CREATE TABLE company_settings (
     default_calc_method   SMALLINT NOT NULL DEFAULT 0,
     default_rounding      SMALLINT NOT NULL DEFAULT 0,
     cash_customer_code    VARCHAR(10) REFERENCES customers(code), -- 現金売上の既定得意先
+    payment_start_date    DATE, -- 支払伝票の集計開始日（これより前の支払伝票は仕入支払更新に含めず、CSVからも取り込まない）
     CHECK (id = 1)
 );
 

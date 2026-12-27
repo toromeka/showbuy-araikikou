@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
+import { getCurrentUser, isAdmin } from "@/lib/current-user";
 import { prisma } from "@/lib/prisma";
 import { acquireClosingLock } from "@/lib/closing-lock";
 import { closingTaxAmount } from "@/lib/closing-tax";
@@ -52,6 +53,8 @@ async function computeItems(
 
   const companySettings = await client.company_settings.findUnique({ where: { id: 1 } });
   const defaultClosingDay = companySettings?.default_closing_day ?? 31;
+  // 支払伝票の集計開始日より前の支払伝票（旧残高を合わせるための伝票など）は支払額に含めない
+  const paymentStart = companySettings?.payment_start_date ?? null;
 
   const suppliers = await client.suppliers.findMany({
     where: { is_active: true },
@@ -92,12 +95,14 @@ async function computeItems(
       _count: { _all: true },
     });
 
+    const paymentFrom =
+      periodFrom && paymentStart ? (periodFrom > paymentStart ? periodFrom : paymentStart) : (periodFrom ?? paymentStart);
     const paymentAgg = await client.payment_vouchers.aggregate({
       where: {
         supplier_code: supplier.code,
         voucher_date: {
           lte: periodTo,
-          ...(periodFrom ? { gte: periodFrom } : {}),
+          ...(paymentFrom ? { gte: paymentFrom } : {}),
         },
       },
       _sum: { subtotal_amount: true },
@@ -305,6 +310,20 @@ export async function executePaymentClosingBatch(closingDay: ClosingDayFilter, f
   } catch (e) {
     return { steps: [], excludedFuture: [], error: e instanceof Error ? e.message : "仕入支払更新の実行に失敗しました。" };
   }
+}
+
+// 支払伝票の集計開始日の変更（管理者のみ）。空にすると解除
+export async function updatePaymentStartDate(date: string): Promise<{ error?: string }> {
+  const me = await getCurrentUser();
+  if (!me) return { error: "ログインが必要です。" };
+  if (!isAdmin(me)) return { error: "集計開始日は管理者のみ変更できます。" };
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: "日付が正しくありません。" };
+  const value = date ? toDateOnly(date) : null;
+  const updated = await prisma.company_settings.updateMany({ where: { id: 1 }, data: { payment_start_date: value } });
+  if (updated.count === 0) return { error: "先に「自社情報」を登録してください。" };
+  revalidatePath("/payment-closings/new");
+  revalidatePath("/daily-import");
+  return {};
 }
 
 export async function reversePaymentClosing(id: string): Promise<{ error?: string }> {

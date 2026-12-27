@@ -1,5 +1,7 @@
 import { ClosingBatchForm } from "@/components/ClosingBatchForm";
 import { todayInJapan } from "@/lib/closing-date";
+import { getCurrentUser, isAdmin } from "@/lib/current-user";
+import { PaymentStartDateForm } from "../PaymentStartDateForm";
 import { prisma } from "@/lib/prisma";
 import { NewPaymentClosingForm } from "../NewPaymentClosingForm";
 
@@ -19,12 +21,23 @@ async function defaultMonths() {
 
 export default async function NewPaymentClosingPage() {
   const { from, to } = await defaultMonths();
+  const settings = await prisma.company_settings.findUnique({ where: { id: 1 }, select: { payment_start_date: true } });
+  const start = settings?.payment_start_date ?? null;
+  const before = start
+    ? await prisma.payment_vouchers.aggregate({ where: { voucher_date: { lt: start } }, _count: { _all: true }, _sum: { subtotal_amount: true } })
+    : null;
+  const canEdit = isAdmin(await getCurrentUser());
   return (
     <div className="space-y-8">
       <div>
         <h1 className="mb-6 text-lg font-bold text-slate-800">仕入支払更新 - 新規実行</h1>
         <NewPaymentClosingForm />
       </div>
+      <PaymentStartDateForm
+        current={start ? start.toISOString().slice(0, 10) : ""}
+        canEdit={canEdit}
+        before={before ? { count: before._count._all, total: Number(before._sum.subtotal_amount ?? 0) } : null}
+      />
       <ClosingBatchForm kind="payment" defaultFrom={from} defaultTo={to} />
     </div>
   );
