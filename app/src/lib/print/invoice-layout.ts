@@ -9,9 +9,21 @@ import { escapeHtml, fitText, pdfPage, qtyStr, slashDate, slipCompanyHtml, SLIP_
 // 1ページの明細の行数（見本の請求書は21行で1ページ）
 export const INVOICE_LINES_PER_PAGE = 21;
 
-// 本文の文字の大きさ（見本の実測で約11pt）と、小さめの文字（登録番号・挨拶文など）
-const FONT_PX = 15.5;
-const SMALL_PX = 13.5;
+// 本文の文字の大きさと、小さめの文字（登録番号・挨拶文など）。
+// 2026-12: 印刷してみて「全体的に少し大きい」とのことで、約1割小さくした（15.5px → 14px）
+const FONT_PX = 14;
+const SMALL_PX = 12.5;
+// 見出し（請求金額の表・明細の表）と、請求金額の数字
+const HEAD_PX = 14.5;
+
+// 請求書の文字はIPAゴシック（MSゴシックと同じ形・同じ文字幅の等幅フォント）。
+// 納品書のBIZ UDゴシックは線が太く、請求書では「もっさりしている」とのことで変えた。
+// どちらも全角=1文字・半角=0.5文字の等幅なので、文字数から幅を見積もる fitText はそのまま使える
+const INVOICE_FONT = `"IPAGothic", "IPAゴシック", "BIZ UDGothic", monospace`;
+
+// 白黒で印刷する前提で、網掛けは灰色だけにする
+const SHADE_HEAD = "#d6d6d6";
+const SHADE_ROW = "#ededed";
 
 // 明細の列の幅（mm）。左から 日付・伝票No・商品名／規格・数量／単位・単価・金額・備考（合計191.5mm）
 const COLS = { date: 13.6, no: 15.2, name: 61, qty: 22, price: 28.8, amount: 28.9, note: 22 };
@@ -162,16 +174,16 @@ function pageHtml(data: InvoiceLayoutData, company: Company | null, bank: OwnBan
 // 外側の左右の縦罫線は、見本と同じく引かない（納品書と同じ）。見出しの段と、明細の偶数行には網掛けをする。
 const INVOICE_STYLE = `
   ${SLIP_BASE_STYLE}
-  .iv-page { position: relative; width: 210mm; height: 297mm; overflow: hidden; page-break-after: always; font-size: ${FONT_PX}px; }
+  .iv-page { position: relative; width: 210mm; height: 297mm; overflow: hidden; page-break-after: always; font-size: ${FONT_PX}px; font-family: ${INVOICE_FONT}; }
   .iv-page:last-child { page-break-after: auto; }
   .iv-page > * { position: absolute; }
-  .iv-draft { left: 10.3mm; top: 5mm; font-size: 12px; color: #b45309; }
-  .iv-title { left: 108.5mm; top: 12.6mm; width: 36mm; height: 10.3mm; line-height: 10.3mm; text-align: center; font-size: 30px; font-weight: 700; border-bottom: 0.3mm solid #000; white-space: nowrap; }
+  .iv-draft { left: 10.3mm; top: 5mm; font-size: 11.5px; }
+  .iv-title { left: 108.5mm; top: 12.6mm; width: 36mm; height: 10.3mm; line-height: 10.3mm; text-align: center; font-size: 28px; font-weight: 700; border-bottom: 0.3mm solid #000; white-space: nowrap; }
   .iv-minibox { left: 149mm; top: 12.4mm; width: 53mm; border-collapse: collapse; table-layout: fixed; }
   .iv-minibox th, .iv-minibox td { border: 0.3mm solid #000; text-align: center; padding: 0; white-space: nowrap; }
   .iv-minibox tr > :first-child { border-left: none; }
   .iv-minibox tr > :last-child { border-right: none; }
-  .iv-minibox th { height: 4.5mm; font-size: ${SMALL_PX}px; font-weight: 700; background: #d9dcd3; }
+  .iv-minibox th { height: 4.5mm; font-size: ${SMALL_PX}px; background: ${SHADE_HEAD}; }
   .iv-minibox td { height: 6.3mm; }
   .iv-minibox th:nth-child(1) { width: 25.4mm; } .iv-minibox th:nth-child(2) { width: 15.5mm; } .iv-minibox th:nth-child(3) { width: 12.1mm; }
   .iv-regno { left: 149.3mm; top: 24.2mm; font-size: ${SMALL_PX}px; white-space: nowrap; }
@@ -179,23 +191,23 @@ const INVOICE_STYLE = `
   .iv-addr { left: 27.3mm; top: 37.4mm; min-width: 66mm; height: 4.4mm; line-height: 4.4mm; border-bottom: 0.25mm solid #000; padding-right: 2mm; white-space: nowrap; }
   .iv-cust { left: 27.3mm; top: 47.8mm; min-width: 66mm; height: 4.4mm; line-height: 4.4mm; display: flex; justify-content: space-between; gap: 4mm; border-bottom: 0.25mm solid #000; white-space: nowrap; }
   .iv-company { right: 8.4mm; top: 42.6mm; }
-  .iv-company.sc-company { font-size: 15.5px; line-height: 5mm; }
+  .iv-company.sc-company { font-size: ${FONT_PX}px; line-height: 5mm; }
   .iv-company .sc-form { font-size: ${SMALL_PX}px; }
-  .iv-company .sc-body { font-size: 20.5px; }
+  .iv-company .sc-body { font-size: 19px; }
   .iv-company .sc-name { margin-bottom: 0; }
   .iv-bank { right: 8.4mm; top: 64.3mm; font-size: ${SMALL_PX}px; white-space: nowrap; }
   .iv-greeting { left: 12.4mm; top: 72.3mm; font-size: ${SMALL_PX}px; line-height: 3.4mm; white-space: nowrap; }
   .iv-summary, .iv-lines { left: ${TABLE_LEFT_MM}mm; width: ${TABLE_WIDTH_MM}mm; border-collapse: collapse; table-layout: fixed; }
   .iv-summary { top: 79.9mm; border-top: 0.4mm solid #000; border-bottom: 0.4mm solid #000; }
   .iv-summary th, .iv-summary td { border: 0.3mm solid #000; padding: 0 1.5mm; white-space: nowrap; }
-  .iv-summary th { height: 8.4mm; font-size: 16px; font-weight: 700; background: #d9dcd3; text-align: center; }
-  .iv-summary td { height: 10.5mm; text-align: right; font-size: 16px; }
+  .iv-summary th { height: 8.4mm; font-size: ${HEAD_PX}px; background: ${SHADE_HEAD}; text-align: center; }
+  .iv-summary td { height: 10.5mm; text-align: right; font-size: ${HEAD_PX}px; }
   .iv-summary td.total { font-weight: 700; }
   .iv-lines { top: 101.2mm; border-top: 0.4mm solid #000; border-bottom: 0.4mm solid #000; }
   .iv-lines th, .iv-lines td { border: 0.3mm solid #000; padding: 0 1.2mm; overflow: hidden; white-space: nowrap; }
-  .iv-lines th { height: 8.1mm; font-size: 16px; font-weight: 700; background: #d9dcd3; text-align: center; }
+  .iv-lines th { height: 8.1mm; font-size: ${HEAD_PX}px; background: ${SHADE_HEAD}; text-align: center; }
   .iv-lines td { height: 8.4mm; vertical-align: top; padding-top: 0.25mm; line-height: 4mm; }
-  .iv-lines tbody tr:nth-child(even) td { background: #eceee8; }
+  .iv-lines tbody tr:nth-child(even) td { background: ${SHADE_ROW}; }
   .iv-lines td.two > div { height: 4mm; line-height: 4mm; overflow: hidden; }
   .iv-summary tr > :first-child, .iv-lines tr > :first-child { border-left: none; }
   .iv-summary tr > :last-child, .iv-lines tr > :last-child { border-right: none; }
