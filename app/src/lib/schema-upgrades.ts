@@ -49,6 +49,33 @@ CREATE TABLE IF NOT EXISTS print_jobs (
   `
 CREATE INDEX IF NOT EXISTS idx_print_jobs_status ON print_jobs(status, id)
   `,
+  // 2026-12: 入金チェックリスト（旧システムの印刷物）のスキャン・スクショをAIで読み取って入金伝票にする
+  `
+-- 読み取りの1回分。読み取りはAIで数分かかるため、画面とは別に進め、終わったら結果を保存する
+CREATE TABLE IF NOT EXISTS receipt_scans (
+    id              BIGSERIAL PRIMARY KEY,
+    status          VARCHAR(10) NOT NULL DEFAULT 'reading', -- reading / done / error / imported
+    error           TEXT,
+    result          JSONB,                  -- 読み取った内容（src/lib/receipt-scan/schema.ts の ScanResult）
+    usage           JSONB,                  -- 使ったトークン数（費用の確認用）
+    created_by      UUID REFERENCES users(id),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    finished_at     TIMESTAMPTZ,
+    imported_at     TIMESTAMPTZ
+)
+  `,
+  `
+-- 読み取りに使った元のファイル（確認の画面で元の書類と見比べるため）
+CREATE TABLE IF NOT EXISTS receipt_scan_files (
+    id              BIGSERIAL PRIMARY KEY,
+    scan_id         BIGINT NOT NULL REFERENCES receipt_scans(id) ON DELETE CASCADE,
+    seq             SMALLINT NOT NULL,      -- 選んだ順（1から）
+    name            VARCHAR(200) NOT NULL,
+    media_type      VARCHAR(50) NOT NULL,   -- application/pdf / image/png / image/jpeg / image/webp
+    data            BYTEA NOT NULL,
+    UNIQUE (scan_id, seq)
+)
+  `,
 ];
 
 export async function applySchemaUpgrades(): Promise<void> {

@@ -9,6 +9,7 @@ export const WORK_COLORS: { prefix: string; label: string; color: string }[] = [
   { prefix: "/products", label: "商品マスタ", color: "#fef9c3" }, // 薄い黄色
   { prefix: "/purchase-vouchers", label: "仕入伝票", color: "#fce7f3" }, // 薄いピンク
   { prefix: "/receipt-vouchers", label: "入金伝票", color: "#efe4d4" }, // 薄い茶色
+  { prefix: "/receipt-scan", label: "入金リスト読取", color: "#efe4d4" }, // 入金伝票と同じ（入金チェックリストから入金伝票を作る作業）
   { prefix: "/payment-vouchers", label: "支払伝票", color: "#ede9fe" }, // 薄い紫
   { prefix: "/payment-closings", label: "仕入支払更新", color: "#ffedd5" }, // 薄いオレンジ
 ];

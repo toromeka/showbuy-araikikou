@@ -21,6 +21,8 @@ import {
   type VoucherGroup,
   type VoucherPlan,
 } from "@/lib/migration/voucher-migration";
+import { scannedReceiptPlans } from "@/lib/receipt-scan/to-plan";
+import type { ScanVoucher } from "@/lib/receipt-scan/schema";
 
 // ---------------------------------------------------------------------------
 // 日計伝票のCSV取り込み。
@@ -73,7 +75,8 @@ type Plan = {
   newProducts: { code: string; name: string; spec: string | null; active: boolean }[];
 };
 
-export type DailyImportFiles = { daily: string | null; receipt: string | null };
+// scannedVouchers: 入金チェックリストをAIで読み取り、画面で確かめた入金伝票（src/lib/receipt-scan）。入金伝票のCSVの代わりに使う
+export type DailyImportFiles = { daily: string | null; receipt: string | null; scannedVouchers?: ScanVoucher[] };
 
 const SALES_KINDS = new Set(["売上", "売値"]);
 
@@ -226,7 +229,9 @@ export async function planDailyImport(files: DailyImportFiles): Promise<Plan> {
   const purchaseSift = sift(purchaseGroups, exPurchases, "仕入先");
 
   // --- 入金伝票（同じ伝票番号が登録済みなら、日付・得意先・金額を比べる） ---
-  const receiptPlans = receiptVoucherPlans(receiptRows, problems);
+  const receiptPlans = files.scannedVouchers
+    ? scannedReceiptPlans(files.scannedVouchers, problems)
+    : receiptVoucherPlans(receiptRows, problems);
   const existingReceipts = new Map(
     (
       await prisma.receipt_vouchers.findMany({

@@ -584,3 +584,26 @@ CREATE INDEX idx_quotations_customer_date ON quotations(customer_code, quotation
 CREATE INDEX idx_products_name_trgm ON products USING gin (name gin_trgm_ops);   -- 商品名あいまい検索（商品約14.6万件想定）
 CREATE INDEX idx_customers_name_trgm ON customers USING gin (name1 gin_trgm_ops); -- 得意先名あいまい検索
 CREATE INDEX idx_inventory_movements_product_date ON inventory_movements(product_code, movement_date);
+
+-- 入金チェックリスト（旧システムの印刷物）のスキャン・スクショをAIで読み取って入金伝票にする（2026-12）
+CREATE TABLE IF NOT EXISTS receipt_scans (
+    id              BIGSERIAL PRIMARY KEY,
+    status          VARCHAR(10) NOT NULL DEFAULT 'reading', -- reading / done / error / imported
+    error           TEXT,
+    result          JSONB,                  -- 読み取った内容（src/lib/receipt-scan/schema.ts の ScanResult）
+    usage           JSONB,                  -- 使ったトークン数（費用の確認用）
+    created_by      UUID REFERENCES users(id),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    finished_at     TIMESTAMPTZ,
+    imported_at     TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS receipt_scan_files (
+    id              BIGSERIAL PRIMARY KEY,
+    scan_id         BIGINT NOT NULL REFERENCES receipt_scans(id) ON DELETE CASCADE,
+    seq             SMALLINT NOT NULL,      -- 選んだ順（1から）
+    name            VARCHAR(200) NOT NULL,
+    media_type      VARCHAR(50) NOT NULL,   -- application/pdf / image/png / image/jpeg / image/webp
+    data            BYTEA NOT NULL,
+    UNIQUE (scan_id, seq)
+);
