@@ -9,6 +9,7 @@ import {
   type PurchaseProductSearchResult,
   type PurchaseVoucherInput,
 } from "@/lib/actions/purchase-vouchers";
+import { registerScanDraftAction } from "@/lib/actions/scan-import";
 import { SearchButton, SearchDialog, openOnF8 } from "@/components/SearchDialog";
 import { ClosingNotice } from "@/components/ClosingNotice";
 import { ProductCodeInput } from "@/components/ProductCodeInput";
@@ -18,7 +19,7 @@ type SupplierOption = { code: string; name1: string; staff_code: string | null; 
 type StaffOption = { code: string; name: string };
 type TaxRateRow = { starts_on: string; rate: string };
 
-type LineState = {
+export type LineState = {
   key: string;
   product_code: string;
   product_name: string;
@@ -30,7 +31,7 @@ type LineState = {
   note: string;
 };
 
-function emptyLine(): LineState {
+export function emptyLine(): LineState {
   return {
     key: Math.random().toString(36).slice(2),
     product_code: "",
@@ -51,6 +52,7 @@ export function PurchaseVoucherForm({
   staffOptions,
   taxRates,
   defaults,
+  scanDraft,
 }: {
   mode: "create" | "edit";
   voucherId?: string;
@@ -63,6 +65,13 @@ export function PurchaseVoucherForm({
     staff_code: string | null;
     remarks: string | null;
     lines: LineState[];
+  };
+  // スキャンした仕入伝票の取り込み（/scan-import/[id]）の確認画面として使う場合。保存すると下書きを「登録済み」にする
+  scanDraft?: {
+    id: string;
+    importNo: string;
+    supplierVoucherNo: string | null;
+    printed: { subtotal: number | null; tax: number | null; total: number | null };
   };
 }) {
   const router = useRouter();
@@ -77,6 +86,7 @@ export function PurchaseVoucherForm({
   const [remarks, setRemarks] = useState(defaults?.remarks ?? "");
   const [lines, setLines] = useState<LineState[]>(defaults?.lines?.length ? defaults.lines : [emptyLine()]);
   const [supplierDialogOpen, setSupplierDialogOpen] = useState(false);
+  const [supplierVoucherNo, setSupplierVoucherNo] = useState(scanDraft?.supplierVoucherNo ?? "");
 
   const selectedSupplier = suppliers.find((s) => s.code === supplierCode);
 
@@ -147,12 +157,18 @@ export function PurchaseVoucherForm({
     };
 
     startTransition(async () => {
-      const result =
-        mode === "create"
+      const result = scanDraft
+        ? await registerScanDraftAction(scanDraft.id, input, supplierVoucherNo || null)
+        : mode === "create"
           ? await createPurchaseVoucher(input)
           : await updatePurchaseVoucher(voucherId!, input);
       if (result.error) {
         setError(result.error);
+        return;
+      }
+      if (scanDraft) {
+        router.push(`/scan-import/${scanDraft.id}`);
+        router.refresh();
         return;
       }
       router.push(`/purchase-vouchers/${result.id}`);
@@ -202,6 +218,24 @@ export function PurchaseVoucherForm({
             </select>
           </label>
         </div>
+        {scanDraft && (
+          <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <div>
+              <span className="mb-1 block text-xs font-medium text-slate-600">取込番号</span>
+              <span className="block py-1.5 font-mono text-sm text-slate-800">{scanDraft.importNo}</span>
+            </div>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-600">先方の伝票番号</span>
+              <input
+                value={supplierVoucherNo}
+                onChange={(e) => setSupplierVoucherNo(e.target.value)}
+                maxLength={40}
+                name="supplier_voucher_no"
+                className="input"
+              />
+            </label>
+          </div>
+        )}
         <label className="mt-4 block">
           <span className="mb-1 block text-xs font-medium text-slate-600">摘要</span>
           <input value={remarks} onChange={(e) => setRemarks(e.target.value)} className="input" />
@@ -253,6 +287,7 @@ export function PurchaseVoucherForm({
           <dt className="font-semibold text-slate-600">合計</dt>
           <dd className="font-semibold text-slate-900">{Math.round(totals.total).toLocaleString()}</dd>
         </dl>
+        {scanDraft && <PrintedTotalsCheck printed={scanDraft.printed} totals={totals} />}
       </section>
 
       <ClosingNotice kind="supplier" code={supplierCode} voucherDate={voucherDate} />
@@ -265,10 +300,13 @@ export function PurchaseVoucherForm({
           disabled={isPending}
           className="rounded bg-blue-600 px-6 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
         >
-          {isPending ? "保存中..." : "保存"}
+          {isPending ? "保存中..." : scanDraft ? "この内容で仕入伝票を登録" : "保存"}
         </button>
-        <a href="/purchase-vouchers" className="rounded px-6 py-2 text-sm text-slate-500 hover:bg-slate-100">
-          キャンセル
+        <a
+          href={scanDraft ? "/scan-import" : "/purchase-vouchers"}
+          className="rounded px-6 py-2 text-sm text-slate-500 hover:bg-slate-100"
+        >
+          {scanDraft ? "一覧へ戻る" : "キャンセル"}
         </a>
       </div>
 
@@ -465,5 +503,44 @@ function LineRow({
         </button>
       </td>
     </tr>
+  );
+}
+
+// スキャンした伝票に印字された金額と、明細から計算した金額を見比べる（読み取りの誤りや明細の漏れに気づくため）
+function PrintedTotalsCheck({
+  printed,
+  totals,
+}: {
+  printed: { subtotal: number | null; tax: number | null; total: number | null };
+  totals: { subtotal: number; tax: number; total: number };
+}) {
+  const rows = [
+    { label: "仕入金額", printed: printed.subtotal, calc: totals.subtotal },
+    { label: "消費税額", printed: printed.tax, calc: totals.tax },
+    { label: "合計", printed: printed.total, calc: totals.total },
+  ].filter((r) => r.printed !== null);
+  if (rows.length === 0) {
+    return <p className="mt-3 text-xs text-slate-500">伝票に印字された合計金額は読み取れませんでした。原本と見比べてください。</p>;
+  }
+  return (
+    <div className="mt-4 rounded bg-slate-50 p-3 text-xs" data-testid="printed-totals">
+      <p className="mb-1 font-semibold text-slate-600">伝票に印字された金額との照合</p>
+      <ul className="space-y-0.5">
+        {rows.map((r) => {
+          const diff = Math.round(r.calc) - Math.round(r.printed!);
+          return (
+            <li key={r.label} className={diff === 0 ? "text-green-700" : "font-semibold text-red-700"}>
+              {r.label}: 伝票 {Math.round(r.printed!).toLocaleString()} ／ 計算 {Math.round(r.calc).toLocaleString()}
+              {diff === 0 ? "（一致）" : `（差 ${diff > 0 ? "+" : ""}${diff.toLocaleString()}）`}
+            </li>
+          );
+        })}
+      </ul>
+      {rows.some((r) => Math.round(r.calc) !== Math.round(r.printed!)) && (
+        <p className="mt-1 text-slate-500">
+          金額が合わない場合は、明細の数量・単価の読み違いや行の漏れがないか確認してください。消費税だけが違う場合は、仕入先の端数処理の違いのこともあります。
+        </p>
+      )}
+    </div>
   );
 }

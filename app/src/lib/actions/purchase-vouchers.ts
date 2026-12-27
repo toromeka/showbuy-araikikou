@@ -3,81 +3,17 @@
 import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { checkProductCodes } from "@/lib/product-validation";
-import { roundByMethod } from "@/lib/tax";
-import { withVoucherNoRetry } from "@/lib/voucher-number";
+import {
+  computePurchaseLines,
+  getEffectiveTaxRate,
+  insertPurchaseVoucher,
+  validatePurchaseInput,
+  type PurchaseVoucherInput,
+} from "@/lib/purchase-voucher-save";
 
-export type PurchaseVoucherLineInput = {
-  product_code?: string | null;
-  product_name: string;
-  spec?: string | null;
-  unit?: string | null;
-  category?: string | null;
-  quantity: number;
-  cost_price?: number | null;
-  note?: string | null;
-};
-
-export type PurchaseVoucherInput = {
-  supplier_code: string;
-  voucher_date: string; // YYYY-MM-DD
-  staff_code?: string | null;
-  remarks?: string | null;
-  lines: PurchaseVoucherLineInput[];
-};
+export type { PurchaseVoucherInput, PurchaseVoucherLineInput } from "@/lib/purchase-voucher-save";
 
 export type PurchaseVoucherActionResult = { id?: string; error?: string };
-
-function computeLines(
-  lines: PurchaseVoucherLineInput[],
-  taxRate: number,
-  roundingMethod: number | null | undefined,
-) {
-  const validLines = lines.filter((l) => l.product_name?.trim() && Number(l.quantity) !== 0);
-  let subtotalAmount = 0;
-
-  const lineData = validLines.map((l, idx) => {
-    const qty = Number(l.quantity) || 0;
-    const costPrice = Number(l.cost_price) || 0;
-    const costAmount = Math.round(qty * costPrice * 100) / 100;
-    subtotalAmount += costAmount;
-    return {
-      line_no: idx + 1,
-      category: l.category || null,
-      product_code: l.product_code || null,
-      product_name: l.product_name.trim(),
-      spec: l.spec || null,
-      unit: l.unit || null,
-      quantity: qty,
-      cost_price: l.cost_price != null ? costPrice : null,
-      cost_amount: costAmount,
-      note: l.note || null,
-    };
-  });
-
-  const taxAmount = roundByMethod(subtotalAmount * (taxRate / 100), roundingMethod);
-  return { lineData, subtotalAmount, taxAmount, totalAmount: subtotalAmount + taxAmount };
-}
-
-async function getEffectiveTaxRate(voucherDate: Date): Promise<number> {
-  const row = await prisma.tax_rate_history.findFirst({
-    where: { starts_on: { lte: voucherDate } },
-    orderBy: { starts_on: "desc" },
-  });
-  return row ? Number(row.rate) : 10;
-}
-
-async function validateInput(input: PurchaseVoucherInput): Promise<string | null> {
-  if (!input.supplier_code) return "仕入先を選択してください。";
-  if (!input.voucher_date) return "伝票日付を入力してください。";
-  const validLines = input.lines.filter((l) => l.product_name?.trim() && Number(l.quantity) !== 0);
-  if (validLines.length === 0) return "明細を1行以上入力してください（商品名と数量が必要です）。";
-  const supplier = await prisma.suppliers.findUnique({ where: { code: input.supplier_code } });
-  if (!supplier) return "指定された仕入先が見つかりません。";
-  const productError = await checkProductCodes(input.lines);
-  if (productError) return productError;
-  return null;
-}
 
 export async function createPurchaseVoucher(
   input: PurchaseVoucherInput,
@@ -86,46 +22,13 @@ export async function createPurchaseVoucher(
   if (!session?.user) return { error: "ログインが必要です。" };
   const userId: string | null = session.user.id ?? null;
 
-  const validationError = await validateInput(input);
+  const validationError = await validatePurchaseInput(input);
   if (validationError) return { error: validationError };
 
-  const supplier = await prisma.suppliers.findUniqueOrThrow({ where: { code: input.supplier_code } });
-  const voucherDate = new Date(input.voucher_date);
-  const taxRate = await getEffectiveTaxRate(voucherDate);
-  const { lineData, subtotalAmount, taxAmount, totalAmount } = computeLines(
-    input.lines,
-    taxRate,
-    supplier.rounding_method,
-  );
-
   try {
-    const voucher = await withVoucherNoRetry("purchase", (voucherNo) =>
-      prisma.$transaction(async (tx) => {
-        const created = await tx.purchase_vouchers.create({
-          data: {
-            voucher_no: voucherNo,
-            supplier_code: input.supplier_code,
-            voucher_date: voucherDate,
-            tax_rate: taxRate,
-            staff_code: input.staff_code || null,
-            remarks: input.remarks || null,
-            subtotal_amount: subtotalAmount,
-            tax_amount: taxAmount,
-            total_amount: totalAmount,
-            created_by: userId,
-          },
-        });
-
-        await tx.purchase_voucher_lines.createMany({
-          data: lineData.map((l) => ({ ...l, voucher_id: created.id })),
-        });
-
-        return created;
-      }),
-    );
-
+    const id = await insertPurchaseVoucher(input, userId);
     revalidatePath("/purchase-vouchers");
-    return { id: voucher.id.toString() };
+    return { id: id.toString() };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "登録に失敗しました。" };
   }
@@ -142,13 +45,13 @@ export async function updatePurchaseVoucher(
   if (!existing) return { error: "対象の伝票が見つかりません。" };
   if (existing.is_settled) return { error: "支払更新済みの伝票は編集できません。" };
 
-  const validationError = await validateInput(input);
+  const validationError = await validatePurchaseInput(input);
   if (validationError) return { error: validationError };
 
   const supplier = await prisma.suppliers.findUniqueOrThrow({ where: { code: input.supplier_code } });
   const voucherDate = new Date(input.voucher_date);
   const taxRate = await getEffectiveTaxRate(voucherDate);
-  const { lineData, subtotalAmount, taxAmount, totalAmount } = computeLines(
+  const { lineData, subtotalAmount, taxAmount, totalAmount } = computePurchaseLines(
     input.lines,
     taxRate,
     supplier.rounding_method,

@@ -1,0 +1,51 @@
+{
+  "vouchers": [
+    {
+      "page_from": 1,
+      "page_to": 1,
+      "supplier_name": "株式会社スキャン試験鋼材 本社",
+      "supplier_phone": "TEL 03-9999-0001 FAX 03-9999-0002",
+      "voucher_date": "令和8年12月5日",
+      "supplier_voucher_no": "A-5501",
+      "subtotal": "6,800",
+      "tax": 680,
+      "total": "¥7,480",
+      "lines": [
+        { "product_name": "丸鋼 S45C", "spec": "φ20×1000", "quantity": 4, "unit": "本", "unit_price": 1500, "amount": 6000, "note": null },
+        { "product_name": "切断加工費", "spec": null, "quantity": 4, "unit": "回", "unit_price": 200, "amount": 800, "note": null }
+      ],
+      "notes": null
+    },
+    {
+      "page_from": 2,
+      "page_to": 2,
+      "supplier_name": "（株）スキャン試験ベアリング",
+      "supplier_phone": null,
+      "voucher_date": "2026/12/08",
+      "supplier_voucher_no": "B-77",
+      "subtotal": 4500,
+      "tax": 450,
+      "total": 4950,
+      "lines": [
+        { "product_name": "深溝玉軸受", "spec": "6204ZZ", "quantity": 10, "unit": "個", "unit_price": null, "amount": 4500, "note": null }
+      ],
+      "notes": null
+    },
+    {
+      "page_from": 2,
+      "page_to": 2,
+      "supplier_name": "未登録の試験商会",
+      "supplier_phone": null,
+      "voucher_date": null,
+      "supplier_voucher_no": null,
+      "subtotal": null,
+      "tax": null,
+      "total": "△1,100",
+      "lines": [
+        { "product_name": "返品 部品", "spec": null, "quantity": "△1", "unit": "個", "unit_price": 1000, "amount": "△1,000", "note": "返品" },
+        { "product_name": "", "spec": null, "quantity": 1, "unit": null, "unit_price": null, "amount": null, "note": null }
+      ],
+      "notes": "日付がかすれて読めません"
+    }
+  ]
+}
