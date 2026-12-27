@@ -294,10 +294,21 @@ export async function planDailyImport(files: DailyImportFiles): Promise<Plan> {
       })
     ).map((v) => [v.voucher_no, { date: v.voucher_date.toISOString().slice(0, 10), partner: v.supplier_code, amount: Number(v.subtotal_amount) }]),
   );
+  // 支払伝票の集計開始日より前の日付の伝票（旧残高を合わせるための伝票など）は取り込まない
+  const settings = await prisma.company_settings.findUnique({ where: { id: 1 }, select: { payment_start_date: true } });
+  const paymentStart = settings?.payment_start_date ? settings.payment_start_date.toISOString().slice(0, 10) : null;
+  const beforeStart = paymentStart ? paymentPlans.filter((p) => p.voucher_date < paymentStart) : [];
+  if (beforeStart.length > 0) {
+    const nos = beforeStart.map((p) => p.voucher_no);
+    problems.warnings.push(
+      `支払伝票の集計開始日（${paymentStart!.replaceAll("-", "/")}）より前の日付の支払伝票${beforeStart.length}件は、旧残高の調整分として取り込みません（伝票番号 ${nos.slice(0, 10).join("、")}${nos.length > 10 ? " ほか" : ""}）。`,
+    );
+  }
   const payments: PaymentPlan[] = [];
   let paymentsAlready = 0;
   const paymentConflicts: { voucher_no: string; reason: string }[] = [];
   for (const p of paymentPlans) {
+    if (paymentStart && p.voucher_date < paymentStart) continue;
     const ex = existingPayments.get(p.voucher_no);
     if (!ex) {
       payments.push(p);

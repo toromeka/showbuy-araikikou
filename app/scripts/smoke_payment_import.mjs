@@ -3,6 +3,7 @@
 // - 同じ伝票番号の行は1枚の伝票になり、手数料・値引・相殺は区分「その他」で備考に「振込手数料」「値引」「相殺」が入る
 // - 同じCSVをもう一度取り込むと「取り込み済み」、金額を変えると「内容が違う」になる
 // - 入金伝票・日計伝票の欄に支払伝票のCSVを選ぶとエラーになる
+// - 支払伝票の集計開始日（仕入支払更新の画面で設定）より前の日付の伝票は取り込まない
 // 仕入先 1001 が登録されていること。事前に `npm run dev` でアプリを起動しておいてください。
 //   node scripts/smoke_payment_import.mjs
 // 取り込んだテスト用の支払伝票は、最後に削除する。
@@ -41,6 +42,9 @@ const rows = (amount) => [
 ];
 const csvFirst = writeCsv("payment1.csv", rows(100000));
 const csvChanged = writeCsv("payment2.csv", rows(200000));
+const NO_OLD = String(base + 2);
+const csvOld = writeCsv("payment3.csv", [`${NO_OLD},${SUPPLIER},テスト仕入先,2008/2/20,1,振込,"5,000 ",,,`, ...rows(100000)]);
+const savedStart = (await db.query(`SELECT payment_start_date::text AS d FROM company_settings WHERE id = 1`)).rows[0]?.d ?? null;
 
 const results = [];
 function log(step, ok, extra = "") {
@@ -109,10 +113,25 @@ try {
   // 5. 支払伝票の一覧に出る
   await page.goto(`${BASE_URL}/payment-vouchers?q=${NO1}`);
   log("imported payment shows in the list", (await page.textContent("main")).includes(NO1));
+
+  // 6. 集計開始日を画面で設定 → それより前の日付の伝票は取り込まない
+  await page.goto(`${BASE_URL}/payment-closings/new`);
+  await page.fill('input[aria-label="支払伝票の集計開始日"]', "2025-10-01");
+  await page.click('section:has-text("支払伝票の集計開始日") button:has-text("保存")');
+  await page.waitForSelector("text=保存しました。", { timeout: 15000 });
+  const saved = (await db.query(`SELECT payment_start_date::text AS d FROM company_settings WHERE id = 1`)).rows[0]?.d;
+  log("start date saved from the payment closing page", saved === "2025-10-01", String(saved));
+  text = await preview("payment_file", csvOld);
+  log(
+    "voucher before the start date is skipped with a warning",
+    text.includes("より前の日付の支払伝票1件は、旧残高の調整分として取り込みません") && text.includes(NO_OLD) && paymentSide(text).includes("取り込み済み2件"),
+    paymentSide(text).slice(0, 60),
+  );
 } catch (e) {
   log("unexpected error", false, String(e));
 } finally {
-  await db.query(`DELETE FROM payment_vouchers WHERE voucher_no IN ($1, $2)`, [NO1, NO2]);
+  await db.query(`DELETE FROM payment_vouchers WHERE voucher_no IN ($1, $2, $3)`, [NO1, NO2, NO_OLD]);
+  await db.query(`UPDATE company_settings SET payment_start_date = $1 WHERE id = 1`, [savedStart]);
   await browser.close();
   await db.end();
 }

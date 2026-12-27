@@ -143,6 +143,11 @@ CREATE TABLE IF NOT EXISTS scan_voucher_templates (
   `
 ALTER TABLE scan_purchase_drafts ADD COLUMN IF NOT EXISTS template_id INTEGER REFERENCES scan_voucher_templates(id) ON DELETE SET NULL
   `,
+  `
+-- 支払伝票の集計開始日。この日より前の日付の支払伝票（旧システムで旧残高を合わせるために入れた伝票など）は、
+-- 仕入支払更新の支払額に含めず、支払伝票のCSVからも取り込まない
+ALTER TABLE company_settings ADD COLUMN IF NOT EXISTS payment_start_date DATE
+  `,
 ];
 
 export async function applySchemaUpgrades(): Promise<void> {

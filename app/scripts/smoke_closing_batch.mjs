@@ -3,6 +3,7 @@
 // - まとめて実行のプレビューでは何も締めない
 // - まとめて実行の結果（締め日ごとの実績）が、同じ締め日を1回ずつ新規実行の画面で締めた結果と同じになる
 // - 同じ範囲をもう一度まとめて実行すると「締める〜がありません」になる
+// - 支払伝票の集計開始日より前の支払伝票（旧残高を合わせるための伝票）は、仕入支払更新の支払額に入らない
 // 事前に `npm run dev` でアプリを起動しておいてください。
 //   node scripts/smoke_closing_batch.mjs
 // 作ったテスト用のデータと締め処理は、最後に削除する。
@@ -73,7 +74,7 @@ async function setup() {
     await db.query(`INSERT INTO customers (code, name1, closing_day) VALUES ($1, $2, $3)`, [code, `まとめテスト得意先${i}`, DAYS[i]]);
     for (const [j, d] of dates.entries()) {
       const amount = 1000 * (j + 1) + 137 * i;
-      const no = `98${i}${String(j).padStart(3, "0")}`;
+      const no = `T98${i}${String(j).padStart(3, "0")}`;
       await db.query(
         `INSERT INTO purchase_vouchers (voucher_no, supplier_code, voucher_date, tax_rate, subtotal_amount, tax_amount, total_amount) VALUES ($1,$2,$3,10,$4,$5,$6)`,
         [no, code, d, amount, Math.floor(amount / 10), amount + Math.floor(amount / 10)],
@@ -82,6 +83,15 @@ async function setup() {
         `INSERT INTO sales_vouchers (voucher_no, customer_code, voucher_date, tax_rate, sales_amount, tax_amount) VALUES ($1,$2,$3,10,$4,$5)`,
         [no, code, d, amount, Math.floor(amount / 10)],
       );
+      if (j === 0) {
+        // 旧残高を合わせるための古い日付の支払伝票（集計開始日 2025-10-01 より前なので支払額に入らない）
+        await db.query(`INSERT INTO payment_vouchers (voucher_no, supplier_code, voucher_date, subtotal_amount) VALUES ($1,$2,$3,$4)`, [
+          `T97${i}000`,
+          code,
+          i === 0 ? "2008-02-20" : "2025-08-20",
+          i === 0 ? 99999 : -30000,
+        ]);
+      }
       if (j % 3 === 1) {
         await db.query(
           `INSERT INTO payment_vouchers (voucher_no, supplier_code, voucher_date, subtotal_amount) VALUES ($1,$2,$3,$4)`,
@@ -114,6 +124,9 @@ async function undo(k) {
   const col = k.vouchers === "sales_vouchers" ? "customer_code" : "supplier_code";
   await db.query(`UPDATE ${k.vouchers} SET ${k.flag} = false WHERE ${col} = ANY($1)`, [CODES]);
 }
+
+const savedStart = (await db.query(`SELECT payment_start_date::text AS d FROM company_settings WHERE id = 1`)).rows[0]?.d ?? null;
+await db.query(`UPDATE company_settings SET payment_start_date = '2025-10-01' WHERE id = 1`);
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined });
 const page = await browser.newPage({ viewport: { width: 1300, height: 900 } });
@@ -155,6 +168,11 @@ try {
       (await db.query(`SELECT count(DISTINCT closing_id) FROM ${k.records} WHERE ${k.partnerCol} = ANY($1)`, [CODES])).rows[0].count,
     );
     log(`${kind}: one closing per closing date`, closingCount === 12, String(closingCount));
+    if (kind === "payment") {
+      const first = batchRecords.filter((r) => r.split("|")[1] === "");
+      // 最初の締めの支払額（6列目）に、集計開始日より前の支払伝票（99999・-30000）が入っていない
+      log("payment: vouchers before the start date are not counted", first.length === 3 && first.every((r) => !["99999", "-30000", "-29499"].includes(r.split("|")[6])), JSON.stringify(first));
+    }
 
     // 3. 同じ範囲をもう一度 → 締めるものが無い
     await openBatch();
@@ -191,6 +209,7 @@ try {
   log("unexpected error", false, String(e));
 } finally {
   await cleanup();
+  await db.query(`UPDATE company_settings SET payment_start_date = $1 WHERE id = 1`, [savedStart]);
   await browser.close();
   await db.end();
 }

@@ -61,6 +61,7 @@ model company_settings {
   default_calc_method     Int        @default(0) @db.SmallInt
   default_rounding        Int        @default(0) @db.SmallInt
   cash_customer_code      String?    @db.VarChar(10)
+  payment_start_date      DateTime?  @db.Date
   customers               customers? @relation(fields: [cash_customer_code], references: [code], onDelete: NoAction, onUpdate: NoAction)
 }
 
