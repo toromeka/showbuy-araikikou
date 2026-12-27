@@ -9,6 +9,7 @@ import { closingTaxAmount } from "@/lib/closing-tax";
 import { BatchPreviewRollback, batchSteps, type BatchResult, type BatchStepSummary } from "@/lib/closing-batch";
 import { todayInJapan } from "@/lib/closing-date";
 import type { Prisma } from "@/generated/prisma/client";
+import { orphanSettledWhere } from "@/lib/payment-repair";
 
 type TxClient = Prisma.TransactionClient;
 
@@ -53,7 +54,7 @@ async function computeItems(
 
   const companySettings = await client.company_settings.findUnique({ where: { id: 1 } });
   const defaultClosingDay = companySettings?.default_closing_day ?? 31;
-  // 支払伝票の集計開始日より前の支払伝票（旧残高を合わせるための伝票など）は支払額に含めない
+  // 集計開始日より前の仕入伝票・支払伝票（旧残高を合わせるための伝票など）は仕入金額・支払額に含めない
   const paymentStart = companySettings?.payment_start_date ?? null;
 
   const suppliers = await client.suppliers.findMany({
@@ -89,7 +90,7 @@ async function computeItems(
       where: {
         supplier_code: supplier.code,
         is_settled: false,
-        voucher_date: { lte: periodTo },
+        voucher_date: { lte: periodTo, ...(paymentStart ? { gte: paymentStart } : {}) },
       },
       _sum: { subtotal_amount: true, tax_amount: true },
       _count: { _all: true },
@@ -312,7 +313,32 @@ export async function executePaymentClosingBatch(closingDay: ClosingDayFilter, f
   }
 }
 
-// 支払伝票の集計開始日の変更（管理者のみ）。空にすると解除
+// ---------------------------------------------------------------------------
+// データ移行で「支払更新済み」にした仕入伝票を未払に戻す。
+// データ移行では支払伝票が無かったため、各仕入先の直近の締めまでの仕入伝票を、仕入支払更新の実績を作らずに
+// 支払更新済みにしている。支払伝票を後から取り込んで仕入支払更新をやり直すには、それらを未払に戻す必要がある。
+// 対象は、集計開始日以降の日付で、取り消されていない仕入支払更新のどの期間にも入っていない支払更新済みの仕入伝票。
+// ---------------------------------------------------------------------------
+
+export async function unsettleOrphanPurchases(): Promise<{ count?: number; error?: string }> {
+  const me = await getCurrentUser();
+  if (!me) return { error: "ログインが必要です。" };
+  if (!isAdmin(me)) return { error: "この操作は管理者のみできます。" };
+  try {
+    const count = await prisma.$transaction(async (tx) => {
+      await acquireClosingLock(tx, PAYMENT_CLOSING_LOCK_KEY);
+      const settings = await tx.company_settings.findUnique({ where: { id: 1 }, select: { payment_start_date: true } });
+      if (!settings?.payment_start_date) throw new Error("先に集計開始日を設定してください。");
+      return tx.$executeRaw`UPDATE purchase_vouchers pv SET is_settled = false, updated_at = now() WHERE ${orphanSettledWhere(settings.payment_start_date)}`;
+    });
+    revalidatePath("/payment-closings/new");
+    return { count };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "未払に戻せませんでした。" };
+  }
+}
+
+// 仕入・支払の集計開始日の変更（管理者のみ）。空にすると解除
 export async function updatePaymentStartDate(date: string): Promise<{ error?: string }> {
   const me = await getCurrentUser();
   if (!me) return { error: "ログインが必要です。" };

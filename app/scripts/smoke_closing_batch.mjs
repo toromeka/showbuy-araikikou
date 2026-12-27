@@ -3,7 +3,8 @@
 // - まとめて実行のプレビューでは何も締めない
 // - まとめて実行の結果（締め日ごとの実績）が、同じ締め日を1回ずつ新規実行の画面で締めた結果と同じになる
 // - 同じ範囲をもう一度まとめて実行すると「締める〜がありません」になる
-// - 支払伝票の集計開始日より前の支払伝票（旧残高を合わせるための伝票）は、仕入支払更新の支払額に入らない
+// - 仕入・支払の集計開始日より前の支払伝票（旧残高を合わせるための伝票）は、仕入支払更新の支払額に入らない
+// - データ移行で支払更新済みにした仕入伝票（仕入支払更新の実績が無い）を「未払に戻す」で戻せる（集計開始日より前はそのまま）
 // 事前に `npm run dev` でアプリを起動しておいてください。
 //   node scripts/smoke_closing_batch.mjs
 // 作ったテスト用のデータと締め処理は、最後に削除する。
@@ -139,6 +140,24 @@ try {
   await page.fill('input[name="password"]', "changeme123");
   await page.click('button:has-text("ログイン")');
   await page.waitForURL(`${BASE_URL}/`, { timeout: 8000 });
+
+  // 0. データ移行で「支払更新済み」にした仕入伝票（仕入支払更新の実績が無い）を、画面の「未払に戻す」で戻す。
+  //    集計開始日（2025-10-01）より前の伝票は支払更新済みのまま
+  await db.query(`UPDATE purchase_vouchers SET is_settled = true WHERE supplier_code = ANY($1) AND voucher_date <= '2025-11-30'`, [CODES]);
+  await db.query(
+    `INSERT INTO purchase_vouchers (voucher_no, supplier_code, voucher_date, tax_rate, subtotal_amount, tax_amount, total_amount, is_settled) VALUES ('T96000', $1, '2025-09-01', 10, 7777, 777, 8554, true)`,
+    [CODES[0]],
+  );
+  await page.goto(`${BASE_URL}${KINDS.payment.path}/new`);
+  const warn = (await page.textContent("main")).replace(/\s+/g, "");
+  log("orphan settled purchases are reported", warn.includes("仕入支払更新の履歴が無いのに「支払更新済み」になっている仕入伝票が18件"), warn.match(/仕入支払更新の履歴が無いのに[^。]*/)?.[0]);
+  await page.click('button:has-text("未払に戻す")');
+  await page.waitForSelector("text=18件の仕入伝票を未払に戻しました。", { timeout: 15000 });
+  const settled = (
+    await db.query(`SELECT voucher_no FROM purchase_vouchers WHERE supplier_code = ANY($1) AND is_settled ORDER BY 1`, [CODES])
+  ).rows.map((r) => r.voucher_no);
+  log("unsettled except vouchers before the start date", JSON.stringify(settled) === JSON.stringify(["T96000"]), JSON.stringify(settled));
+  await db.query(`DELETE FROM purchase_vouchers WHERE voucher_no = 'T96000'`);
 
   for (const [kind, k] of Object.entries(KINDS)) {
     const batch = page.locator("section", { hasText: "まとめて実行（複数の月を" });
