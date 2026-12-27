@@ -31,7 +31,7 @@ try {
   async function getPreviewPayableAmount() {
     await page.goto(`${BASE_URL}/payment-closings/new`);
     await page.waitForSelector("select");
-    await page.locator("select").selectOption("31"); // 締日: 月末
+    await page.locator("select").first().selectOption("31"); // 締日: 月末
     await page.click('button:has-text("プレビュー")');
     await page.waitForSelector("table", { timeout: 15000 }).catch(() => {});
     const row = page.locator("tbody tr", { hasText: SUPPLIER_CODE }).first();
@@ -63,7 +63,7 @@ try {
   // 2. 仕入支払更新プレビュー（テスト伝票分だけ増えているはず: baseline + 2,200）
   await page.goto(`${BASE_URL}/payment-closings/new`);
   await page.waitForSelector("select");
-  await page.locator("select").selectOption("31"); // 締日: 月末
+  await page.locator("select").first().selectOption("31"); // 締日: 月末
   await page.click('button:has-text("プレビュー")');
   await page.waitForSelector("table", { timeout: 15000 });
   text = await page.textContent("body");
@@ -105,7 +105,7 @@ try {
   //      （前回残高だけの実績が重複して作られ、支払額が二重計上されるのを防ぐ）
   await page.goto(`${BASE_URL}/payment-closings/new`);
   await page.waitForSelector("select");
-  await page.locator("select").selectOption("31");
+  await page.locator("select").first().selectOption("31");
   await page.click('button:has-text("プレビュー")');
   await page.waitForSelector("text=プレビュー結果", { timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(500);
