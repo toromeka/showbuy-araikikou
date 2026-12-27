@@ -1,5 +1,5 @@
-// 見積書（階層タイプ）の一連の動作確認（新規登録→見出し行＋商品検索明細→
-// 金額の自動計算→詳細表示→一覧検索→編集→削除）。
+// 見積書（階層タイプ）の一連の動作確認（新規登録→見出し行＋商品検索明細＋注記行・空行→
+// 金額の自動計算→詳細表示→一覧検索→編集→複製→削除）。
 // 事前に `npm run dev` でアプリを起動しておいてください。
 //   node scripts/smoke_quotation.mjs
 
@@ -17,6 +17,7 @@ const browser = await chromium.launch({
   executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined,
 });
 const page = await browser.newPage();
+let text0 = "";
 
 try {
   await page.goto(`${BASE_URL}/login`);
@@ -27,17 +28,17 @@ try {
   log("login", true);
 
   await page.goto(`${BASE_URL}/quotations/new`);
-  await page.waitForSelector('input[placeholder*="F8で検索"]');
+  await page.waitForSelector('input[placeholder="コード"]');
 
   // 得意先をF8検索ダイアログから選択
-  await page.locator('input[placeholder*="F8で検索"]').first().press("F8");
+  await page.locator('input[placeholder="コード"]').first().press("F8");
   const firstCustomerRow = page.locator('[data-testid="search-dialog"] tbody tr').first();
   await firstCustomerRow.waitFor();
   const customerCode = (await firstCustomerRow.locator("td").first().textContent())?.trim();
   await firstCustomerRow.click();
   log("customer selected via F8 dialog", true, customerCode);
 
-  await page.fill('input[placeholder="案件名 1行目"]', "テスト案件");
+  await page.fill('input[aria-label="案件名"]', "テスト案件");
 
   // 階層タイプを有効化
   await page.click('text=階層タイプ（見出し行を使用する）');
@@ -49,8 +50,7 @@ try {
   await firstRow.locator('input[placeholder="見出しテキスト"]').fill("ベアリング一式");
   log("heading row set", true);
 
-  // 2行目を追加（明細・商品検索）
-  await page.click('button:has-text("+ 明細行を追加")');
+  // 2行目（明細・商品検索）。新規登録の画面は最初から3行ある
   const secondRow = page.locator("tbody tr").nth(1);
   await secondRow.locator('input[placeholder*="品名"]').fill("濃青");
   await page.waitForTimeout(1200); // debounce + dev-server warmup
@@ -63,10 +63,16 @@ try {
     await secondRow.locator('input[placeholder*="品名"]').fill("テスト部材（自由入力）");
     log("product search + select", false, "no suggestions, used free text instead");
   }
-  const numberInputs = secondRow.locator('input[type="number"]');
-  await numberInputs.nth(0).fill("2"); // 数量
-  await numberInputs.nth(1).fill("1000"); // 原価単価
-  await numberInputs.nth(2).fill("1500"); // 見積単価
+  await secondRow.locator('input[aria-label="数量"]').fill("2");
+  await secondRow.locator('input[aria-label="単価"]').fill("1500");
+  await secondRow.locator('input[aria-label="原価単価"]').fill("1000");
+
+  // 3行目は空行のまま、4行目に注記（数量も単価も入れない行）
+  await page.click('button:has-text("+ 行を追加")');
+  const fourthRow = page.locator("tbody tr").nth(3);
+  await fourthRow.locator('input[placeholder*="品名"]').fill("受注後実働3週間");
+  text0 = await page.textContent("body");
+  log("form shows 注記 / 空行 labels", text0.includes("注記") && text0.includes("空行"));
 
   await page.click('button:has-text("保存")');
   await page.waitForURL(/\/quotations\/\d+$/, { timeout: 15000 });
@@ -78,6 +84,7 @@ try {
   // 2 * 1500 = 3,000 見積金額 / 2 * 1000 = 2,000 原価金額 / 粗利 1,000
   log("quote amount computed (3,000)", /3,000/.test(text));
   log("cost amount computed (2,000)", /2,000/.test(text));
+  log("detail shows note row", text.includes("受注後実働3週間"));
 
   // 一覧で検索できるか
   const voucherNoMatch = text.match(/見積書\s*(\d+)/);
@@ -93,12 +100,21 @@ try {
   await page.click('a:has-text("編集")');
   await page.waitForSelector("tbody tr");
   const editSecondRow = page.locator("tbody tr").nth(1);
-  await editSecondRow.locator('input[type="number"]').nth(0).fill("4"); // 数量 2->4
+  await editSecondRow.locator('input[aria-label="数量"]').fill("4"); // 数量 2->4
   await page.click('button:has-text("保存")');
   await page.waitForURL(/\/quotations\/\d+$/, { timeout: 15000 });
   text = await page.textContent("body");
   // 4 * 1500 = 6,000
   log("edit recalculates quote amount (6,000)", /6,000/.test(text));
+
+  // 複製して新規作成の画面に、元の明細が入っているか
+  const detailUrl = page.url();
+  await page.click('a:has-text("複製して新規作成")');
+  await page.waitForURL(/\/quotations\/new\?copy=\d+/);
+  await page.waitForSelector("tbody tr");
+  const copiedName = await page.locator("tbody tr").nth(3).locator('input[placeholder*="品名"]').inputValue();
+  log("copy form has lines", copiedName === "受注後実働3週間", copiedName);
+  await page.goto(detailUrl);
 
   // 削除
   page.once("dialog", (d) => d.accept());
