@@ -17,13 +17,17 @@ async function readCsv(formData: FormData, name: string): Promise<string | null>
   return decodeCsvBuffer(Buffer.from(await file.arrayBuffer()));
 }
 
-// 日計伝票（売上・仕入）のCSVと入金伝票のCSV。どちらか一方だけでもよい
+// 日計伝票（売上・仕入）のCSV・入金伝票のCSV・支払伝票のCSV。どれか1つだけでもよい
 async function readFiles(formData: FormData): Promise<DailyImportFiles | null> {
-  const files = { daily: await readCsv(formData, "file"), receipt: await readCsv(formData, "receipt_file") };
-  return files.daily === null && files.receipt === null ? null : files;
+  const files = {
+    daily: await readCsv(formData, "file"),
+    receipt: await readCsv(formData, "receipt_file"),
+    payment: await readCsv(formData, "payment_file"),
+  };
+  return files.daily === null && files.receipt === null && files.payment === null ? null : files;
 }
 
-const NO_FILE = "日計伝票のCSVか入金伝票のCSV（または両方）を選択してください。";
+const NO_FILE = "日計伝票・入金伝票・支払伝票のCSVのどれか（複数でも可）を選択してください。";
 
 export async function previewDailyImportAction(formData: FormData): Promise<DailyImportActionResult> {
   if (!(await getCurrentUser())) return { message: "ログインが必要です。" };

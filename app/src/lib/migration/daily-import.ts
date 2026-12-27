@@ -22,6 +22,7 @@ import {
   type VoucherPlan,
 } from "@/lib/migration/voucher-migration";
 import { scannedReceiptPlans } from "@/lib/receipt-scan/to-plan";
+import { insertPaymentVouchers, isPaymentCsv, paymentVoucherPlans, type PaymentPlan } from "@/lib/migration/payment-csv";
 import type { ScanVoucher } from "@/lib/receipt-scan/schema";
 
 // ---------------------------------------------------------------------------
@@ -40,6 +41,8 @@ import type { ScanVoucher } from "@/lib/receipt-scan/schema";
 // 入金伝票は、データ移行と同じ1伝票1行のCSV（伝票日付,伝票番号,得意先コード,得意先名,区分,金額,手数料,相殺,
 // 手形決済日,入金日付）を、日計伝票のCSVと一緒に（またはどちらか一方だけ）取り込める。
 // 取り込んだ入金は、伝票日付を含む期間の請求更新で「今回入金額」として差し引かれる。
+// 支払伝票は、旧システムの支払チェックリストのCSV（1明細1行。src/lib/migration/payment-csv.ts）を取り込める。
+// 取り込んだ支払は、伝票日付を含む期間の仕入支払更新で「支払額」として差し引かれる。
 // ---------------------------------------------------------------------------
 
 export type ImportedSide = {
@@ -59,6 +62,7 @@ export type DailyImportPreview = {
   sales: ImportedSide;
   purchases: ImportedSide;
   receipts: ImportedSide;
+  payments: ImportedSide;
   newCustomers: { code: string; name: string }[];
   newSuppliers: { code: string; name: string }[];
   newProductCount: number;
@@ -70,13 +74,15 @@ type Plan = {
   sales: VoucherPlan[];
   purchases: VoucherPlan[];
   receipts: ReceiptPlan[];
+  payments: PaymentPlan[];
   newCustomers: { code: string; name: string }[];
   newSuppliers: { code: string; name: string }[];
   newProducts: { code: string; name: string; spec: string | null; active: boolean }[];
 };
 
 // scannedVouchers: 入金チェックリストをAIで読み取り、画面で確かめた入金伝票（src/lib/receipt-scan）。入金伝票のCSVの代わりに使う
-export type DailyImportFiles = { daily: string | null; receipt: string | null; scannedVouchers?: ScanVoucher[] };
+// payment: 支払伝票のCSV（省略時は無し）
+export type DailyImportFiles = { daily: string | null; receipt: string | null; payment?: string | null; scannedVouchers?: ScanVoucher[] };
 
 const SALES_KINDS = new Set(["売上", "売値"]);
 
@@ -164,13 +170,31 @@ export async function planDailyImport(files: DailyImportFiles): Promise<Plan> {
   if (receiptRows.length > 0 && "得意先/仕入先コード" in receiptRows[0]) {
     problems.error("入金伝票の欄に、日計伝票のCSVが選ばれているようです。日計伝票のCSVは「日計伝票のCSV」の欄で選んでください。");
   }
+  const paymentText = files.payment ?? null;
+  const paymentRows = paymentText !== null ? parseCsv(paymentText, { trim: false }) : [];
+  if (paymentText !== null && paymentRows.length === 0) problems.error("支払伝票のCSVにデータ行がありませんでした。");
+  if (isPaymentCsv(rows[0])) {
+    problems.error("日計伝票の欄に、支払伝票のCSVが選ばれているようです。支払伝票のCSVは「支払伝票のCSV」の欄で選んでください。");
+  }
+  if (isPaymentCsv(receiptRows[0])) {
+    problems.error("入金伝票の欄に、支払伝票のCSVが選ばれているようです。支払伝票のCSVは「支払伝票のCSV」の欄で選んでください。");
+  }
+  if (paymentRows.length > 0 && !isPaymentCsv(paymentRows[0])) {
+    const which = "得意先/仕入先コード" in paymentRows[0] ? "日計伝票" : "得意先コード" in paymentRows[0] ? "入金伝票" : null;
+    problems.error(
+      which
+        ? `支払伝票の欄に、${which}のCSVが選ばれているようです。${which}のCSVは「${which}のCSV」の欄で選んでください。`
+        : "支払伝票のCSVに見出し「仕入先コード」「支払金額」がありません。",
+    );
+  }
 
-  const [customers, suppliers, productRows, staffRows, taxRates] = await Promise.all([
+  const [customers, suppliers, productRows, staffRows, taxRates, banks] = await Promise.all([
     prisma.customers.findMany({ select: { code: true, rounding_method: true, billing_customer_code: true } }),
     prisma.suppliers.findMany({ select: { code: true, rounding_method: true } }),
     prisma.products.findMany({ select: { code: true } }),
     prisma.staff.findMany({ select: { code: true } }),
     prisma.tax_rate_history.findMany(),
+    prisma.banks.findMany({ select: { code: true, name: true } }),
   ]);
   const customerMap = new Map(customers.map((c) => [c.code, c]));
   const supplierMap = new Map(suppliers.map((s) => [s.code, s]));
@@ -257,6 +281,36 @@ export async function planDailyImport(files: DailyImportFiles): Promise<Plan> {
     else receiptConflicts.push({ voucher_no: r.voucher_no, reason: diffs.join("、") });
   }
 
+  // --- 支払伝票（同じ伝票番号が登録済みなら、日付・仕入先・金額を比べる） ---
+  const paymentPlans =
+    paymentRows.length > 0 && isPaymentCsv(paymentRows[0])
+      ? paymentVoucherPlans(paymentRows, problems, new Map(banks.map((b) => [b.name.trim(), b.code])))
+      : [];
+  const existingPayments = new Map(
+    (
+      await prisma.payment_vouchers.findMany({
+        where: { voucher_no: { in: paymentPlans.map((p) => p.voucher_no) } },
+        select: { voucher_no: true, voucher_date: true, supplier_code: true, subtotal_amount: true },
+      })
+    ).map((v) => [v.voucher_no, { date: v.voucher_date.toISOString().slice(0, 10), partner: v.supplier_code, amount: Number(v.subtotal_amount) }]),
+  );
+  const payments: PaymentPlan[] = [];
+  let paymentsAlready = 0;
+  const paymentConflicts: { voucher_no: string; reason: string }[] = [];
+  for (const p of paymentPlans) {
+    const ex = existingPayments.get(p.voucher_no);
+    if (!ex) {
+      payments.push(p);
+      continue;
+    }
+    const diffs: string[] = [];
+    if (ex.date !== p.voucher_date) diffs.push(`日付（登録済み ${ex.date} / CSV ${p.voucher_date}）`);
+    if (ex.partner !== p.supplier_code) diffs.push(`仕入先（登録済み ${ex.partner} / CSV ${p.supplier_code}）`);
+    if (ex.amount !== p.amount) diffs.push(`金額（登録済み ${ex.amount.toLocaleString()} / CSV ${p.amount.toLocaleString()}）`);
+    if (diffs.length === 0) paymentsAlready++;
+    else paymentConflicts.push({ voucher_no: p.voucher_no, reason: diffs.join("、") });
+  }
+
   // --- マスタに無いコード（旧マスタとして無効状態で自動登録する） ---
   const newCustomers = new Map<string, { code: string; name: string; latest: string }>();
   const newSuppliers = new Map<string, { code: string; name: string; latest: string }>();
@@ -269,6 +323,7 @@ export async function planDailyImport(files: DailyImportFiles): Promise<Plan> {
   for (const g of salesSift.fresh) if (!customerMap.has(g.partner_code)) noteNew(newCustomers, g.partner_code, g.partner_name, g.date);
   for (const g of purchaseSift.fresh) if (!supplierMap.has(g.partner_code)) noteNew(newSuppliers, g.partner_code, g.partner_name, g.date);
   for (const r of receipts) if (!customerMap.has(r.customer_code)) noteNew(newCustomers, r.customer_code, r.customer_name, r.voucher_date);
+  for (const p of payments) if (!supplierMap.has(p.supplier_code)) noteNew(newSuppliers, p.supplier_code, p.supplier_name, p.voucher_date);
   for (const g of [...salesSift.fresh, ...purchaseSift.fresh]) {
     for (const l of g.lines) {
       if (!l.product_code || productCodes.has(l.product_code)) continue;
@@ -321,6 +376,10 @@ export async function planDailyImport(files: DailyImportFiles): Promise<Plan> {
   const closedReceipts = receipts
     .filter((r) => (lastBilled.get(rootOf(r.customer_code)) ?? "") >= r.voucher_date)
     .map((r) => ({ voucher_no: r.voucher_no, date: r.voucher_date, partner: r.customer_code }));
+  // 支払更新済みの期間の日付の支払は、その後の仕入支払更新の対象期間（前回締めの翌日〜）に入らないため支払に反映されない
+  const closedPayments = payments
+    .filter((p) => (lastPaid.get(p.supplier_code) ?? "") >= p.voucher_date)
+    .map((p) => ({ voucher_no: p.voucher_no, date: p.voucher_date, partner: p.supplier_code }));
   const closedPurchases = purchases
     .filter((v) => (lastPaid.get(v.partner_code) ?? "") >= v.voucher_date)
     .map((v) => ({ voucher_no: v.voucher_no, date: v.voucher_date, partner: v.partner_code }));
@@ -354,6 +413,7 @@ export async function planDailyImport(files: DailyImportFiles): Promise<Plan> {
       sales: side(sales, salesSift, closedSales),
       purchases: side(purchases, purchaseSift, closedPurchases),
       receipts: side(receipts, { already: receiptsAlready, conflicts: receiptConflicts }, closedReceipts),
+      payments: side(payments, { already: paymentsAlready, conflicts: paymentConflicts }, closedPayments),
       newCustomers: [...newCustomers.values()].map(({ code, name }) => ({ code, name })).sort(byCode),
       newSuppliers: [...newSuppliers.values()].map(({ code, name }) => ({ code, name })).sort(byCode),
       newProductCount: newProducts.size,
@@ -362,6 +422,7 @@ export async function planDailyImport(files: DailyImportFiles): Promise<Plan> {
     sales,
     purchases,
     receipts,
+    payments,
     newCustomers: [...newCustomers.values()].map(({ code, name }) => ({ code, name })),
     newSuppliers: [...newSuppliers.values()].map(({ code, name }) => ({ code, name })),
     newProducts: [...newProducts.values()].map(({ code, name, spec, active }) => ({ code, name, spec, active })),
@@ -372,7 +433,9 @@ export async function planDailyImport(files: DailyImportFiles): Promise<Plan> {
 export async function executeDailyImport(files: DailyImportFiles, userId: string | null): Promise<DailyImportPreview> {
   const plan = await planDailyImport(files);
   if (plan.preview.errors.length > 0) return plan.preview;
-  if (plan.sales.length === 0 && plan.purchases.length === 0 && plan.receipts.length === 0) return plan.preview;
+  if (plan.sales.length === 0 && plan.purchases.length === 0 && plan.receipts.length === 0 && plan.payments.length === 0) {
+    return plan.preview;
+  }
 
   await prisma.$transaction(
     async (tx) => {
@@ -383,9 +446,11 @@ export async function executeDailyImport(files: DailyImportFiles, userId: string
       await insertSalesVouchers(tx, plan.sales, userId);
       await insertPurchaseVouchers(tx, plan.purchases, userId);
       await insertReceiptVouchers(tx, plan.receipts, userId);
+      await insertPaymentVouchers(tx, plan.payments, userId);
       await advanceVoucherSequence(tx, "sales", plan.sales.map((v) => v.voucher_no));
       await advanceVoucherSequence(tx, "purchase", plan.purchases.map((v) => v.voucher_no));
       await advanceVoucherSequence(tx, "receipt", plan.receipts.map((v) => v.voucher_no));
+      await advanceVoucherSequence(tx, "payment", plan.payments.map((v) => v.voucher_no));
     },
     { timeout: 5 * 60 * 1000, maxWait: 30 * 1000 },
   );
