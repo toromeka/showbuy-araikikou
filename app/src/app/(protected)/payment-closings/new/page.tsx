@@ -2,6 +2,7 @@ import { ClosingBatchForm } from "@/components/ClosingBatchForm";
 import { todayInJapan } from "@/lib/closing-date";
 import { getCurrentUser, isAdmin } from "@/lib/current-user";
 import { PaymentStartDateForm } from "../PaymentStartDateForm";
+import { countOrphanSettledPurchases } from "@/lib/payment-repair";
 import { prisma } from "@/lib/prisma";
 import { NewPaymentClosingForm } from "../NewPaymentClosingForm";
 
@@ -27,6 +28,7 @@ export default async function NewPaymentClosingPage() {
     ? await prisma.payment_vouchers.aggregate({ where: { voucher_date: { lt: start } }, _count: { _all: true }, _sum: { subtotal_amount: true } })
     : null;
   const canEdit = isAdmin(await getCurrentUser());
+  const orphan = start ? await countOrphanSettledPurchases(start) : null;
   return (
     <div className="space-y-8">
       <div>
@@ -37,6 +39,7 @@ export default async function NewPaymentClosingPage() {
         current={start ? start.toISOString().slice(0, 10) : ""}
         canEdit={canEdit}
         before={before ? { count: before._count._all, total: Number(before._sum.subtotal_amount ?? 0) } : null}
+        orphan={orphan}
       />
       <ClosingBatchForm kind="payment" defaultFrom={from} defaultTo={to} />
     </div>

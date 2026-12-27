@@ -3,7 +3,7 @@
 // - 同じ伝票番号の行は1枚の伝票になり、手数料・値引・相殺は区分「その他」で備考に「振込手数料」「値引」「相殺」が入る
 // - 同じCSVをもう一度取り込むと「取り込み済み」、金額を変えると「内容が違う」になる
 // - 入金伝票・日計伝票の欄に支払伝票のCSVを選ぶとエラーになる
-// - 支払伝票の集計開始日（仕入支払更新の画面で設定）より前の日付の伝票は取り込まない
+// - 仕入・支払の集計開始日（仕入支払更新の画面で設定）より前の日付の伝票は取り込まない
 // 仕入先 1001 が登録されていること。事前に `npm run dev` でアプリを起動しておいてください。
 //   node scripts/smoke_payment_import.mjs
 // 取り込んだテスト用の支払伝票は、最後に削除する。
@@ -116,8 +116,8 @@ try {
 
   // 6. 集計開始日を画面で設定 → それより前の日付の伝票は取り込まない
   await page.goto(`${BASE_URL}/payment-closings/new`);
-  await page.fill('input[aria-label="支払伝票の集計開始日"]', "2025-10-01");
-  await page.click('section:has-text("支払伝票の集計開始日") button:has-text("保存")');
+  await page.fill('input[aria-label="仕入・支払の集計開始日"]', "2025-10-01");
+  await page.click('section:has-text("仕入・支払の集計開始日") button:has-text("保存")');
   await page.waitForSelector("text=保存しました。", { timeout: 15000 });
   const saved = (await db.query(`SELECT payment_start_date::text AS d FROM company_settings WHERE id = 1`)).rows[0]?.d;
   log("start date saved from the payment closing page", saved === "2025-10-01", String(saved));
