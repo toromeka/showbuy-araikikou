@@ -10,13 +10,20 @@ import { DraftStatusButton } from "./DraftStatusButton";
 const num = (v: { toString(): string } | null) => (v === null ? null : Number(v.toString()));
 const fmt = (v: number | null) => (v === null ? "" : v.toLocaleString());
 
-export default async function ScanDraftPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ScanDraftPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ templateApplied?: string }>;
+}) {
   const { id } = await params;
+  const { templateApplied } = await searchParams;
   if (!/^\d+$/.test(id)) notFound();
   const draft = await prisma.scan_purchase_drafts.findUnique({ where: { id: BigInt(id) } });
   if (!draft) notFound();
 
-  const [file, suppliers, staffOptions, taxRateRows, sameNoDrafts, sameNoVouchers, nextDraft, voucher] = await Promise.all([
+  const [file, suppliers, staffOptions, taxRateRows, sameNoDrafts, sameNoVouchers, nextDraft, voucher, template] = await Promise.all([
     prisma.scan_import_files.findUnique({ where: { id: draft.file_id }, select: { id: true, file_name: true } }),
     prisma.suppliers.findMany({
       where: { is_active: true },
@@ -46,6 +53,9 @@ export default async function ScanDraftPage({ params }: { params: Promise<{ id: 
           where: { id: draft.purchase_voucher_id },
           select: { id: true, voucher_no: true },
         })
+      : Promise.resolve(null),
+    draft.template_id !== null
+      ? prisma.scan_voucher_templates.findUnique({ where: { id: draft.template_id }, select: { id: true, name: true } })
       : Promise.resolve(null),
   ]);
 
@@ -113,12 +123,46 @@ export default async function ScanDraftPage({ params }: { params: Promise<{ id: 
         </div>
       )}
 
+      {templateApplied !== undefined && (
+        <p className="rounded bg-green-50 px-4 py-3 text-sm text-green-800">
+          伝票の種類を登録しました。
+          {Number(templateApplied) > 1 && `同じ会社の未登録の伝票${Number(templateApplied) - 1}枚にも当てはめました。`}
+        </p>
+      )}
+
+      {draft.status === "draft" && !template && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 rounded border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+          data-testid="new-template-notice"
+        >
+          <span>
+            新しい種類の伝票です。登録してください。登録すると、次からこの会社の伝票は仕入先が自動で決まります。
+          </span>
+          <Link
+            href={`/scan-import/templates/new?draft=${id}`}
+            className="rounded bg-amber-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
+          >
+            この伝票の種類を登録
+          </Link>
+        </div>
+      )}
+
       <section className="rounded-lg border border-slate-200 bg-white p-4 text-sm">
         <dl className="grid grid-cols-[8rem_1fr] gap-y-1">
           <dt className="text-slate-500">ファイル</dt>
           <dd>
             {file?.file_name}
             {draft.page_from && `（${draft.page_from}${draft.page_to && draft.page_to !== draft.page_from ? `〜${draft.page_to}` : ""}ページ）`}
+          </dd>
+          <dt className="text-slate-500">伝票の種類</dt>
+          <dd>
+            {template ? (
+              <Link href={`/scan-import/templates/${template.id}`} className="text-blue-600 hover:underline">
+                {template.name}
+              </Link>
+            ) : (
+              <span className="text-slate-500">未登録</span>
+            )}
           </dd>
           <dt className="text-slate-500">読み取った仕入先</dt>
           <dd>

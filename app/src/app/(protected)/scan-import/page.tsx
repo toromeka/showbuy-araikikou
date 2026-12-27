@@ -56,11 +56,23 @@ export default async function ScanImportPage({
       <div>
         <h1 className="mb-2 text-lg font-bold text-slate-800">スキャン仕入伝票の取り込み</h1>
         <ul className="list-disc space-y-1 pl-5 text-xs text-slate-500">
-          <li>各社の仕入伝票をスキャンしたPDFを選んで「読み取る」と、伝票1枚ごとに仕入先・日付・明細などを読み取ります。何社分かを1つのPDFにまとめても構いません。</li>
+          <li>各社の仕入伝票をスキャンしたPDFを「PDFファイルを選択」で選ぶ（複数のファイルをまとめて選べます。ドラッグして入れることもできます）と、「読み取る」で1ファイルずつ順に、伝票1枚ごとに仕入先・日付・明細などを読み取ります。何社分かを1つのPDFにまとめても構いません。</li>
           <li>読み取った伝票には取込番号（S000001からの通し番号）が付きます。登録した仕入伝票にも取込番号と先方の伝票番号が残ります。</li>
           <li>読み取った内容はまだ仕入伝票ではありません。一覧の「確認する」から原本と見比べて直し、「この内容で仕入伝票を登録」で登録してください。</li>
           <li>商品マスタに無い品名は手打ちコード「1」で入ります。マスタの商品にしたい行は、確認画面で商品コードを入れ直してください。</li>
         </ul>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-6 py-3 text-sm">
+        <span className="text-slate-600">
+          伝票の種類（テンプレート）を登録しておくと、その会社の伝票は仕入先が自動で決まります。
+        </span>
+        <Link
+          href="/scan-import/templates"
+          className="rounded border border-slate-300 bg-white px-4 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          伝票の種類（テンプレート）
+        </Link>
       </div>
 
       <ScanUploadForm readerMessage={reader.ok ? undefined : reader.message} />
@@ -110,6 +122,9 @@ export default async function ScanImportPage({
                       {d.page_from && `（${d.page_from}${d.page_to && d.page_to !== d.page_from ? `〜${d.page_to}` : ""}ページ）`}
                     </td>
                     <td className="py-2">
+                      {d.status === "draft" && d.template_id === null && (
+                        <span className="mr-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">新しい種類</span>
+                      )}
                       {d.supplier_code ? (
                         <>
                           <span className="font-mono text-xs text-slate-500">{d.supplier_code}</span>{" "}

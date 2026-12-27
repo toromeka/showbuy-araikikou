@@ -4,6 +4,8 @@
 // - 確認画面で原本PDFと並べて表示し、読み取った明細・印字された合計との照合を出す（単価が無い行は金額÷数量）
 // - 「この内容で仕入伝票を登録」で仕入伝票になり、取込番号・先方伝票番号が残る。下書きは登録済みになる
 // - 取り込まない／未登録に戻す、CSV出力、同じ伝票をもう一度取り込んだときの二重取り込みの注意
+// - 複数のPDFをまとめて選ぶと1ファイルずつ順に読み取る（PDFでないファイルは選べない）
+// - どの伝票の種類（テンプレート）にも当てはまらない伝票には案内が出て、そこから登録するとその伝票に当てはまる
 //
 // 実際のAPIは呼ばず、読み取り結果は scripts/fixtures/scan-import-sample.json を使う。アプリを次のように起動しておくこと:
 //   SCAN_IMPORT_FAKE_RESULT=scripts/fixtures/scan-import-sample.json npm run dev
@@ -125,13 +127,41 @@ try {
   await page.waitForSelector('[data-testid="draft-status"]:has-text("未登録")');
   log("restore", true);
 
+  // 5b. 新しい種類の伝票の案内 →「この伝票の種類を登録」で、読み取った会社名が入った登録画面が開き、保存すると当てはまる
+  await page.goto(`${BASE_URL}/scan-import/${drafts[2].id}`);
+  log("new template notice", (await page.locator('[data-testid="new-template-notice"]').count()) === 1);
+  await page.click('a:has-text("この伝票の種類を登録")');
+  await page.waitForSelector('textarea[name="match_names"]');
+  log("template form prefilled", (await page.locator('textarea[name="match_names"]').inputValue()).includes("未登録の試験商会"));
+  await page.fill('input[name="supplier_code"]', "9902");
+  await page.click('button:has-text("保存")');
+  await page.waitForSelector("text=伝票の種類を登録しました", { timeout: 15000 });
+  const [tplDraft] = (await db.query("SELECT template_id, supplier_code FROM scan_purchase_drafts WHERE id = $1", [drafts[2].id])).rows;
+  log("template applied to draft", tplDraft.template_id !== null && tplDraft.supplier_code === "9902");
+
   // 6. CSV出力
   const res = await page.request.get(`${BASE_URL}/scan-import/export?status=all`);
   const csv = await res.text();
   log("csv export", res.ok() && csv.includes("取込番号") && csv.includes(nos[0]) && csv.includes(pv.voucher_no) && csv.includes("深溝玉軸受"));
 
-  // 7. 同じPDFをもう一度読み取ると、同じ仕入先・先方伝票番号の注意が出る
-  const lastId = BigInt(drafts[2].id);
+  // 7. 複数のファイルをまとめて選ぶと、1ファイルずつ順に読み取る（PDFでないファイルは選べない）
+  {
+    const before = BigInt((await db.query("SELECT COALESCE(MAX(id), 0) AS m FROM scan_purchase_drafts")).rows[0].m);
+    const txtPath = path.join(tmpDir, "memo.txt");
+    fs.writeFileSync(txtPath, "not a pdf");
+    await page.goto(`${BASE_URL}/scan-import`);
+    await page.setInputFiles('input[type="file"]', [pdfPath, pdfPath, txtPath]);
+    const listText = await page.locator('[data-testid="scan-file-list"]').textContent();
+    log("multiple files listed (pdf only)", (listText.match(/読み取り待ち/g) ?? []).length === 2 && (await page.locator("text=選べないファイル").count()) === 1, listText);
+    await page.click('button:has-text("読み取る（2ファイル）")');
+    await page.waitForSelector("text=読み取りが終わりました", { timeout: 60000 });
+    const doneText = await page.locator('[data-testid="scan-file-list"]').textContent();
+    const multi = await draftsAfter(before);
+    log("each file read", (doneText.match(/3枚の伝票を読み取りました/g) ?? []).length === 2 && multi.length === 6 && new Set(multi.map((d) => d.file_id)).size === 2, `${multi.length}`);
+  }
+
+  // 8. 同じPDFをもう一度読み取ると、同じ仕入先・先方伝票番号の注意が出る
+  const lastId = BigInt((await db.query("SELECT COALESCE(MAX(id), 0) AS m FROM scan_purchase_drafts")).rows[0].m);
   await upload();
   const again = await draftsAfter(lastId);
   await page.goto(`${BASE_URL}/scan-import/${again[0].id}`);
@@ -146,6 +176,7 @@ try {
   if (voucherIds.length) await db.query("DELETE FROM purchase_vouchers WHERE id = ANY($1::bigint[])", [voucherIds]);
   const fileIds = [...new Set(created.map((d) => d.file_id))];
   if (fileIds.length) await db.query("DELETE FROM scan_import_files WHERE id = ANY($1::bigint[])", [fileIds]);
+  await db.query("DELETE FROM scan_voucher_templates WHERE supplier_code IN ('9901', '9902')");
   await db.query("DELETE FROM suppliers WHERE code IN ('9901', '9902')");
   await db.end();
   await browser.close();
