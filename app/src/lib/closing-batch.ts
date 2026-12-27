@@ -21,6 +21,17 @@ export type BatchStepSummary = {
   paid_amount: number; // 入金額・支払額
   balance: number; // 今回請求額・今回支払額
   closing_id?: string; // 実行したときの請求更新・仕入支払更新の番号
+  items: BatchStepItem[]; // 得意先・仕入先ごとの内訳
+};
+
+export type BatchStepItem = {
+  code: string;
+  name: string;
+  previous_balance: number;
+  amount: number;
+  tax_amount: number;
+  paid_amount: number;
+  balance: number;
 };
 
 export type BatchResult = { steps: BatchStepSummary[]; excludedFuture: BatchStep[]; error?: string };

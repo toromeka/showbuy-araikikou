@@ -216,6 +216,15 @@ async function runBillingClosingBatch(
       paid_amount: sum((i) => i.receipt_amount),
       balance: sum((i) => i.billed_amount),
       ...(r.closingId !== null ? { closing_id: r.closingId.toString() } : {}),
+      items: r.items.map((i) => ({
+        code: i.customer_code,
+        name: i.customer_name,
+        previous_balance: i.previous_balance,
+        amount: i.sales_amount,
+        tax_amount: i.tax_amount,
+        paid_amount: i.receipt_amount,
+        balance: i.billed_amount,
+      })),
     });
   }
   return { steps, excludedFuture: plan.excludedFuture };
