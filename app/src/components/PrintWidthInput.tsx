@@ -3,8 +3,8 @@
 import { useRef } from "react";
 import { halfWidthCount, truncateToHalfWidth } from "@/lib/text-width";
 
-// 印刷と同じ等幅のフォント（BIZ UDゴシック。Windows 10以降に入っている。無ければMSゴシック）
-const PRINT_FONT = `"BIZ UDGothic", "BIZ UDゴシック", "MS Gothic", "ＭＳ ゴシック", "IPAGothic", monospace`;
+// 印刷（IPAゴシック）と同じ形・同じ文字幅の等幅フォント。Windowsでは MSゴシック、無ければ IPAゴシック・BIZ UDゴシック
+const PRINT_FONT = `"MS Gothic", "ＭＳ ゴシック", "IPAGothic", "BIZ UDGothic", "BIZ UDゴシック", monospace`;
 
 type Props = Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "maxLength"> & {
   value: string;

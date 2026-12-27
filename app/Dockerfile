@@ -8,8 +8,8 @@ FROM mcr.microsoft.com/playwright:v1.62.1-noble
 
 WORKDIR /app
 
-# 納品書・見積書の印刷に使う日本語の等幅フォント（BIZ UDゴシック。数字の0に斜線が入らない。
-# 無い場合の予備としてIPAゴシックも入れる）
+# 納品書・見積書・請求書の印刷に使う日本語の等幅フォント（IPAゴシック。MSゴシックと同じ形・文字幅）。
+# 無い場合の予備としてBIZ UDゴシックも入れる
 RUN apt-get update \
   && apt-get install -y --no-install-recommends fonts-morisawa-bizud-gothic fonts-ipafont-gothic \
   && rm -rf /var/lib/apt/lists/*
