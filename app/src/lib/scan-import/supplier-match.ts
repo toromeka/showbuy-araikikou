@@ -21,7 +21,7 @@ export function normalizeCompanyName(name: string): string {
     .toLowerCase();
 }
 
-const digits = (s: string | null | undefined) => (s ?? "").normalize("NFKC").replace(/\D/g, "");
+export const digits = (s: string | null | undefined) => (s ?? "").normalize("NFKC").replace(/\D/g, "");
 
 export function matchSupplier(
   read: { name: string | null; phone: string | null },

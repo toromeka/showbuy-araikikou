@@ -22,7 +22,9 @@ export function scanReaderAvailable(): { ok: boolean; message?: string } {
   };
 }
 
-export async function readScannedPdf(pdf: Buffer): Promise<ScannedVoucher[]> {
+export type ReadingHint = { company: string; note: string };
+
+export async function readScannedPdf(pdf: Buffer, hints: ReadingHint[] = []): Promise<ScannedVoucher[]> {
   if (!isPdf(pdf)) throw new ScanReadError("PDFファイルではありません。スキャンしたPDFを選んでください。");
 
   const fakePath = process.env.SCAN_IMPORT_FAKE_RESULT;
@@ -33,7 +35,7 @@ export async function readScannedPdf(pdf: Buffer): Promise<ScannedVoucher[]> {
   const status = scanReaderAvailable();
   if (!status.ok) throw new ScanReadError(status.message ?? "PDFを読み取れませんでした。");
   try {
-    return await readWithClaude(pdf);
+    return await readWithClaude(pdf, hints);
   } catch (e) {
     throw new ScanReadError(`PDFを読み取れませんでした: ${e instanceof Error ? e.message : String(e)}`);
   }

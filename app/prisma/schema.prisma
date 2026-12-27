@@ -703,10 +703,24 @@ model scan_purchase_drafts {
   lines               Json      @default("[]")
   reading_notes       String?
   purchase_voucher_id BigInt?
+  template_id         Int?
   created_by          String?   @db.Uuid
   created_at          DateTime  @default(now()) @db.Timestamptz(6)
   updated_at          DateTime  @default(now()) @db.Timestamptz(6)
   registered_at       DateTime? @db.Timestamptz(6)
 
   @@index([status, id], map: "idx_scan_purchase_drafts_status")
+}
+
+model scan_voucher_templates {
+  id            Int      @id @default(autoincrement())
+  name          String   @db.VarChar(60)
+  supplier_code String   @db.VarChar(10)
+  match_names   String   @default("")
+  match_phones  String   @default("")
+  reading_notes String?
+  is_active     Boolean  @default(true)
+  created_by    String?  @db.Uuid
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime @default(now()) @db.Timestamptz(6)
 }

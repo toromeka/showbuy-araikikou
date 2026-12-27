@@ -583,6 +583,21 @@ CREATE TABLE IF NOT EXISTS scan_import_files (
     uploaded_by     UUID REFERENCES users(id),
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- スキャンした仕入伝票の「伝票の種類」（テンプレート）。仕入先ごとに、伝票に印字された会社名・電話番号と仕入先コードを結びつけ、
+-- 読み取りのメモ（「品番は規格の欄にある」など）を残す。読み取りのときに仕入先の判定と、読み取りの指示に使う
+CREATE TABLE IF NOT EXISTS scan_voucher_templates (
+    id              SERIAL PRIMARY KEY,
+    name            VARCHAR(60) NOT NULL,          -- 表示名（例: テスト鋼材の納品書）
+    supplier_code   VARCHAR(10) NOT NULL REFERENCES suppliers(code),
+    match_names     TEXT NOT NULL DEFAULT '',      -- 伝票に印字された会社名（1行に1つ。複数可）
+    match_phones    TEXT NOT NULL DEFAULT '',      -- 伝票に印字された電話・FAX番号（1行に1つ。複数可）
+    reading_notes   TEXT,                          -- 読み取りのメモ
+    is_active       BOOLEAN NOT NULL DEFAULT TRUE,
+    created_by      UUID REFERENCES users(id),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- PDFから読み取った仕入伝票1枚分の下書き。確認・修正してから仕入伝票として登録する
 CREATE TABLE IF NOT EXISTS scan_purchase_drafts (
     id                  BIGSERIAL PRIMARY KEY,
@@ -603,6 +618,7 @@ CREATE TABLE IF NOT EXISTS scan_purchase_drafts (
     lines               JSONB NOT NULL DEFAULT '[]', -- 読み取った明細 [{product_name, spec, quantity, unit, unit_price, amount, note}]
     reading_notes       TEXT,                       -- 読み取りで気になった点（読めなかった箇所など）
     purchase_voucher_id BIGINT REFERENCES purchase_vouchers(id) ON DELETE SET NULL,
+    template_id         INTEGER REFERENCES scan_voucher_templates(id) ON DELETE SET NULL, -- 当てはまった伝票の種類（無ければ新しい種類の伝票）
     created_by          UUID REFERENCES users(id),
     created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),

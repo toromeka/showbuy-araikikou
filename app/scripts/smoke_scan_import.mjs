@@ -5,6 +5,7 @@
 // - 「この内容で仕入伝票を登録」で仕入伝票になり、取込番号・先方伝票番号が残る。下書きは登録済みになる
 // - 取り込まない／未登録に戻す、CSV出力、同じ伝票をもう一度取り込んだときの二重取り込みの注意
 // - 複数のPDFをまとめて選ぶと1ファイルずつ順に読み取る（PDFでないファイルは選べない）
+// - どの伝票の種類（テンプレート）にも当てはまらない伝票には案内が出て、そこから登録するとその伝票に当てはまる
 //
 // 実際のAPIは呼ばず、読み取り結果は scripts/fixtures/scan-import-sample.json を使う。アプリを次のように起動しておくこと:
 //   SCAN_IMPORT_FAKE_RESULT=scripts/fixtures/scan-import-sample.json npm run dev
@@ -126,6 +127,18 @@ try {
   await page.waitForSelector('[data-testid="draft-status"]:has-text("未登録")');
   log("restore", true);
 
+  // 5b. 新しい種類の伝票の案内 →「この伝票の種類を登録」で、読み取った会社名が入った登録画面が開き、保存すると当てはまる
+  await page.goto(`${BASE_URL}/scan-import/${drafts[2].id}`);
+  log("new template notice", (await page.locator('[data-testid="new-template-notice"]').count()) === 1);
+  await page.click('a:has-text("この伝票の種類を登録")');
+  await page.waitForSelector('textarea[name="match_names"]');
+  log("template form prefilled", (await page.locator('textarea[name="match_names"]').inputValue()).includes("未登録の試験商会"));
+  await page.fill('input[name="supplier_code"]', "9902");
+  await page.click('button:has-text("保存")');
+  await page.waitForSelector("text=伝票の種類を登録しました", { timeout: 15000 });
+  const [tplDraft] = (await db.query("SELECT template_id, supplier_code FROM scan_purchase_drafts WHERE id = $1", [drafts[2].id])).rows;
+  log("template applied to draft", tplDraft.template_id !== null && tplDraft.supplier_code === "9902");
+
   // 6. CSV出力
   const res = await page.request.get(`${BASE_URL}/scan-import/export?status=all`);
   const csv = await res.text();
@@ -163,6 +176,7 @@ try {
   if (voucherIds.length) await db.query("DELETE FROM purchase_vouchers WHERE id = ANY($1::bigint[])", [voucherIds]);
   const fileIds = [...new Set(created.map((d) => d.file_id))];
   if (fileIds.length) await db.query("DELETE FROM scan_import_files WHERE id = ANY($1::bigint[])", [fileIds]);
+  await db.query("DELETE FROM scan_voucher_templates WHERE supplier_code IN ('9901', '9902')");
   await db.query("DELETE FROM suppliers WHERE code IN ('9901', '9902')");
   await db.end();
   await browser.close();

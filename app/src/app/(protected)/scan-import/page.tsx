@@ -63,6 +63,18 @@ export default async function ScanImportPage({
         </ul>
       </div>
 
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-6 py-3 text-sm">
+        <span className="text-slate-600">
+          伝票の種類（テンプレート）を登録しておくと、その会社の伝票は仕入先が自動で決まります。
+        </span>
+        <Link
+          href="/scan-import/templates"
+          className="rounded border border-slate-300 bg-white px-4 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          伝票の種類（テンプレート）
+        </Link>
+      </div>
+
       <ScanUploadForm readerMessage={reader.ok ? undefined : reader.message} />
 
       <section className="rounded-lg border border-slate-200 bg-white p-6">
@@ -110,6 +122,9 @@ export default async function ScanImportPage({
                       {d.page_from && `（${d.page_from}${d.page_to && d.page_to !== d.page_from ? `〜${d.page_to}` : ""}ページ）`}
                     </td>
                     <td className="py-2">
+                      {d.status === "draft" && d.template_id === null && (
+                        <span className="mr-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">新しい種類</span>
+                      )}
                       {d.supplier_code ? (
                         <>
                           <span className="font-mono text-xs text-slate-500">{d.supplier_code}</span>{" "}

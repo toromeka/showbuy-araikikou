@@ -2,6 +2,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { countPdfPages, readScannedPdf } from "@/lib/scan-import/extract";
 import { matchSupplier } from "@/lib/scan-import/supplier-match";
+import { matchTemplate, splitLines, type TemplateForMatch } from "@/lib/scan-import/template-match";
 import type { ScannedLine } from "@/lib/scan-import/types";
 
 // アップロードされたPDFを読み取り、伝票1枚ごとに下書き（scan_purchase_drafts）として保存する。
@@ -22,7 +23,16 @@ export async function createDraftsFromPdf(
   pdf: Buffer,
   userId: string | null,
 ): Promise<{ fileId: bigint; count: number }> {
-  const vouchers = await readScannedPdf(pdf);
+  const templates = await prisma.scan_voucher_templates.findMany({
+    where: { is_active: true },
+    orderBy: { id: "asc" },
+    select: { id: true, name: true, supplier_code: true, match_names: true, match_phones: true, reading_notes: true },
+  });
+  // テンプレートに残した読み取りのメモを、読み取りの指示に足す（どの会社の伝票かは読んでみるまで分からないため、会社名と一緒に渡す）
+  const hints = templates
+    .filter((t) => t.reading_notes?.trim())
+    .map((t) => ({ company: splitLines(t.match_names)[0] ?? t.name, note: t.reading_notes!.trim() }));
+  const vouchers = await readScannedPdf(pdf, hints);
 
   const suppliers = await prisma.suppliers.findMany({
     where: { is_active: true },
@@ -50,7 +60,9 @@ export async function createDraftsFromPdf(
     }
     const firstNo = lastNo - BigInt(vouchers.length) + BigInt(1);
     for (const [i, v] of vouchers.entries()) {
-      const match = matchSupplier({ name: v.supplier_name, phone: v.supplier_phone }, suppliers);
+      const read = { name: v.supplier_name, phone: v.supplier_phone };
+      const template = matchTemplate(read, templates);
+      const match = template ? { code: template.supplier_code } : matchSupplier(read, suppliers);
       await tx.scan_purchase_drafts.create({
         data: {
           file_id: file.id,
@@ -61,6 +73,7 @@ export async function createDraftsFromPdf(
           supplier_name_read: v.supplier_name,
           supplier_phone_read: v.supplier_phone,
           supplier_code: match?.code ?? null,
+          template_id: template?.id ?? null,
           voucher_date: v.voucher_date ? new Date(v.voucher_date) : null,
           supplier_voucher_no: v.supplier_voucher_no,
           printed_subtotal: v.subtotal,
@@ -97,4 +110,24 @@ export async function findSameSupplierVoucherNo(draft: {
     select: { id: true, status: true, purchase_voucher_id: true },
     orderBy: { id: "asc" },
   });
+}
+
+/**
+ * テンプレートを登録・変更したときに、まだ登録していない下書きのうち、どの種類にも当てはまっていなかったもので
+ * このテンプレートに当てはまるものに当てはめ、仕入先をテンプレートの仕入先にする。当てはめた件数を返す。
+ */
+export async function applyTemplateToDrafts(template: TemplateForMatch): Promise<number> {
+  const drafts = await prisma.scan_purchase_drafts.findMany({
+    where: { status: "draft", template_id: null },
+    select: { id: true, supplier_name_read: true, supplier_phone_read: true },
+  });
+  const ids = drafts
+    .filter((d) => matchTemplate({ name: d.supplier_name_read, phone: d.supplier_phone_read }, [template]))
+    .map((d) => d.id);
+  if (ids.length === 0) return 0;
+  const r = await prisma.scan_purchase_drafts.updateMany({
+    where: { id: { in: ids }, status: "draft", template_id: null },
+    data: { template_id: template.id, supplier_code: template.supplier_code, updated_at: new Date() },
+  });
+  return r.count;
 }
