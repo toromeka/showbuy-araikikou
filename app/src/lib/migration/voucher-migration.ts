@@ -58,7 +58,7 @@ export type ReceiptPlan = {
   customer_name: string; // CSVに書かれた得意先名（マスタに無い得意先を登録するとき用）
   voucher_date: string;
   amount: number;
-  lines: { category: string; amount: number; note: string | null; bill_due_date: string | null }[];
+  lines: { category: string; amount: number; note: string | null; bill_due_date: string | null; bill_no?: string | null }[];
 };
 
 type BillingRecordPlan = {
@@ -135,7 +135,7 @@ function toNumber(s: string | undefined): number | null {
   const n = Number(t);
   return Number.isFinite(n) ? n : NaN;
 }
-function toIsoDate(s: string | undefined): string | null {
+export function toIsoDate(s: string | undefined): string | null {
   const m = (s ?? "").trim().match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/);
   if (!m) return null;
   const iso = `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
@@ -674,6 +674,7 @@ export async function insertReceiptVouchers(tx: Prisma.TransactionClient, receip
           amount: l.amount,
           note: l.note,
           bill_due_date: l.bill_due_date ? toDate(l.bill_due_date) : null,
+          bill_no: l.bill_no ?? null,
         })),
       ),
     });

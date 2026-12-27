@@ -13,6 +13,7 @@ const EXPECTED = [
   ["/products", "#fef9c3"],
   ["/purchase-vouchers/new", "#fce7f3"],
   ["/receipt-vouchers/new", "#efe4d4"],
+  ["/receipt-scan", "#efe4d4"],
   ["/payment-vouchers/new", "#ede9fe"],
   ["/payment-closings", "#ffedd5"],
   ["/customers", "#f8fafc"],
