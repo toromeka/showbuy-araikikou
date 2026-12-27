@@ -4,6 +4,7 @@
 // - 確認画面で原本PDFと並べて表示し、読み取った明細・印字された合計との照合を出す（単価が無い行は金額÷数量）
 // - 「この内容で仕入伝票を登録」で仕入伝票になり、取込番号・先方伝票番号が残る。下書きは登録済みになる
 // - 取り込まない／未登録に戻す、CSV出力、同じ伝票をもう一度取り込んだときの二重取り込みの注意
+// - 複数のPDFをまとめて選ぶと1ファイルずつ順に読み取る（PDFでないファイルは選べない）
 //
 // 実際のAPIは呼ばず、読み取り結果は scripts/fixtures/scan-import-sample.json を使う。アプリを次のように起動しておくこと:
 //   SCAN_IMPORT_FAKE_RESULT=scripts/fixtures/scan-import-sample.json npm run dev
@@ -130,8 +131,24 @@ try {
   const csv = await res.text();
   log("csv export", res.ok() && csv.includes("取込番号") && csv.includes(nos[0]) && csv.includes(pv.voucher_no) && csv.includes("深溝玉軸受"));
 
-  // 7. 同じPDFをもう一度読み取ると、同じ仕入先・先方伝票番号の注意が出る
-  const lastId = BigInt(drafts[2].id);
+  // 7. 複数のファイルをまとめて選ぶと、1ファイルずつ順に読み取る（PDFでないファイルは選べない）
+  {
+    const before = BigInt((await db.query("SELECT COALESCE(MAX(id), 0) AS m FROM scan_purchase_drafts")).rows[0].m);
+    const txtPath = path.join(tmpDir, "memo.txt");
+    fs.writeFileSync(txtPath, "not a pdf");
+    await page.goto(`${BASE_URL}/scan-import`);
+    await page.setInputFiles('input[type="file"]', [pdfPath, pdfPath, txtPath]);
+    const listText = await page.locator('[data-testid="scan-file-list"]').textContent();
+    log("multiple files listed (pdf only)", (listText.match(/読み取り待ち/g) ?? []).length === 2 && (await page.locator("text=選べないファイル").count()) === 1, listText);
+    await page.click('button:has-text("読み取る（2ファイル）")');
+    await page.waitForSelector("text=読み取りが終わりました", { timeout: 60000 });
+    const doneText = await page.locator('[data-testid="scan-file-list"]').textContent();
+    const multi = await draftsAfter(before);
+    log("each file read", (doneText.match(/3枚の伝票を読み取りました/g) ?? []).length === 2 && multi.length === 6 && new Set(multi.map((d) => d.file_id)).size === 2, `${multi.length}`);
+  }
+
+  // 8. 同じPDFをもう一度読み取ると、同じ仕入先・先方伝票番号の注意が出る
+  const lastId = BigInt((await db.query("SELECT COALESCE(MAX(id), 0) AS m FROM scan_purchase_drafts")).rows[0].m);
   await upload();
   const again = await draftsAfter(lastId);
   await page.goto(`${BASE_URL}/scan-import/${again[0].id}`);
