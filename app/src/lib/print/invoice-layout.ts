@@ -16,11 +16,6 @@ const SMALL_PX = 12.5;
 // 見出し（請求金額の表・明細の表）と、請求金額の数字
 const HEAD_PX = 14.5;
 
-// 請求書の文字はIPAゴシック（MSゴシックと同じ形・同じ文字幅の等幅フォント）。
-// 納品書のBIZ UDゴシックは線が太く、請求書では「もっさりしている」とのことで変えた。
-// どちらも全角=1文字・半角=0.5文字の等幅なので、文字数から幅を見積もる fitText はそのまま使える
-const INVOICE_FONT = `"IPAGothic", "IPAゴシック", "BIZ UDGothic", monospace`;
-
 // 白黒で印刷する前提で、網掛けは灰色だけにする
 const SHADE_HEAD = "#d6d6d6";
 const SHADE_ROW = "#ededed";
@@ -174,7 +169,7 @@ function pageHtml(data: InvoiceLayoutData, company: Company | null, bank: OwnBan
 // 外側の左右の縦罫線は、見本と同じく引かない（納品書と同じ）。見出しの段と、明細の偶数行には網掛けをする。
 const INVOICE_STYLE = `
   ${SLIP_BASE_STYLE}
-  .iv-page { position: relative; width: 210mm; height: 297mm; overflow: hidden; page-break-after: always; font-size: ${FONT_PX}px; font-family: ${INVOICE_FONT}; }
+  .iv-page { position: relative; width: 210mm; height: 297mm; overflow: hidden; page-break-after: always; font-size: ${FONT_PX}px; }
   .iv-page:last-child { page-break-after: auto; }
   .iv-page > * { position: absolute; }
   .iv-draft { left: 10.3mm; top: 5mm; font-size: 11.5px; }
