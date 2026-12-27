@@ -117,9 +117,10 @@ function Find-Sumatra {
   return $null
 }
 
-# SumatraPDF で、拡大縮小なし（実寸）・A4・指定の給紙トレイで印刷する
+# SumatraPDF で、拡大縮小なし（実寸）・A4・白黒・指定の給紙トレイで印刷する
+# （伝票・請求書はすべて黒の文字と灰色の網掛けだけなので、カラープリンターでもカラーのトナーを使わないように白黒にする）
 function Invoke-Print($Config, [string]$File, [string]$Bin) {
-  $settings = "noscale,paper=A4,bin=$Bin"
+  $settings = "noscale,paper=A4,monochrome,bin=$Bin"
   $arguments = '-print-to "{0}" -print-settings "{1}" -silent "{2}"' -f $Config.printerName, $settings, $File
   $startParams = @{ FilePath = $Config.sumatraPath; ArgumentList = $arguments; PassThru = $true }
   if ($OnWindows) { $startParams.WindowStyle = 'Hidden' }
