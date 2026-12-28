@@ -19,6 +19,7 @@ const NAV_ITEMS = [
   { href: "/billing-closings", label: "請求更新" },
   { href: "/invoices", label: "請求書発行" },
   { href: "/payment-closings", label: "仕入支払更新" },
+  { href: "/supplier-ledger", label: "仕入先元帳" },
   { href: "/inventory-ledger", label: "商品受払台帳" },
   { href: "/customers", label: "得意先マスタ" },
   { href: "/suppliers", label: "仕入先マスタ" },
