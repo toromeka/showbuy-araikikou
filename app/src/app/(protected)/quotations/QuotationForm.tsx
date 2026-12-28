@@ -11,6 +11,7 @@ import {
 } from "@/lib/actions/quotations";
 import { searchProducts, type ProductSearchResult } from "@/lib/actions/sales-vouchers";
 import { SearchButton, SearchDialog, openOnF8 } from "@/components/SearchDialog";
+import { halfWidthFormHandlers } from "@/lib/halfwidth";
 import { PrintOnSaveCheckbox, printAfterSave, usePrintOnSave } from "@/components/PrintOnSave";
 import { UnitInput } from "@/components/UnitInput";
 import { ProductCodeInput } from "@/components/ProductCodeInput";
@@ -327,7 +328,7 @@ export function QuotationForm({
   );
 
   return (
-    <form onSubmit={handleSubmit} onKeyDown={handleKeyDown} className="space-y-6">
+    <form onSubmit={handleSubmit} onKeyDown={handleKeyDown} {...halfWidthFormHandlers} className="space-y-6">
       <section className="rounded-lg border border-slate-200 bg-white p-6">
         <div className="grid gap-x-8 gap-y-4 lg:grid-cols-2">
           {/* 左側: 宛先・御見積金額（印刷の左上と同じ並び） */}
@@ -340,6 +341,7 @@ export function QuotationForm({
                   onChange={(e) => handleCustomerChange(e.target.value)}
                   onKeyDown={openOnF8(() => setCustomerDialogOpen(true))}
                   placeholder="コード"
+                  data-halfwidth
                   required
                   data-nav
                   className="input w-28 font-mono"
