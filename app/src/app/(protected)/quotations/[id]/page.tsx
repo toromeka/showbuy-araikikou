@@ -6,10 +6,15 @@ import { DeleteButton } from "./DeleteButton";
 
 export default async function QuotationDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ print_job?: string; cassette?: string; print_error?: string }>;
 }) {
   const { id } = await params;
+  // 入力画面の「保存と同時に印刷」で依頼した印刷
+  const sp = await searchParams;
+  const initialJob = sp.print_job ? { jobId: sp.print_job, cassette: Number(sp.cassette) || 0 } : null;
 
   const quotation = await prisma.quotations.findUnique({
     where: { id: BigInt(id) },
@@ -47,7 +52,7 @@ export default async function QuotationDetailPage({
             複製して新規作成
           </Link>
           <DeleteButton id={id} />
-          <PrintButtons docType="quotation" targetId={id} previewHref={`/quotations/${id}/print`} />
+          <PrintButtons docType="quotation" targetId={id} initialJob={initialJob} initialError={sp.print_error ?? null} previewHref={`/quotations/${id}/print`} />
           <Link
             href="/quotations"
             className="rounded border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50"

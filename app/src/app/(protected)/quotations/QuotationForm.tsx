@@ -11,6 +11,7 @@ import {
 } from "@/lib/actions/quotations";
 import { searchProducts, type ProductSearchResult } from "@/lib/actions/sales-vouchers";
 import { SearchButton, SearchDialog, openOnF8 } from "@/components/SearchDialog";
+import { PrintOnSaveCheckbox, printAfterSave, usePrintOnSave } from "@/components/PrintOnSave";
 import { ProductCodeInput } from "@/components/ProductCodeInput";
 import { PrintWidthInput } from "@/components/PrintWidthInput";
 import { HANDWRITE_PRODUCT_CODE } from "@/lib/product-codes";
@@ -237,6 +238,8 @@ export function QuotationForm({
   }
 
   // Enterキーで次の入力欄へ移る（日本語の変換を確定するEnterや、各欄が自分で使うEnterは除く）
+  const [printOnSave, setPrintOnSave] = usePrintOnSave("quotation");
+
   function handleKeyDown(e: React.KeyboardEvent<HTMLFormElement>) {
     if (e.key !== "Enter" || e.defaultPrevented || e.nativeEvent.isComposing) return;
     const target = e.target as HTMLElement;
@@ -297,7 +300,8 @@ export function QuotationForm({
         setError(result.error);
         return;
       }
-      router.push(`/quotations/${result.id}`);
+      const query = printOnSave ? await printAfterSave("quotation", result.id!) : "";
+      router.push(`/quotations/${result.id}${query}`);
     });
   }
 
@@ -593,7 +597,7 @@ export function QuotationForm({
 
       {error && <p className="rounded bg-red-50 px-4 py-3 text-sm text-red-600">{error}</p>}
 
-      <div className="flex gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <button
           type="submit"
           disabled={isPending}
@@ -601,6 +605,7 @@ export function QuotationForm({
         >
           {isPending ? "保存中..." : "保存"}
         </button>
+        <PrintOnSaveCheckbox checked={printOnSave} onChange={setPrintOnSave} label="保存と同時に見積書を印刷" />
         <Link href="/quotations" className="rounded px-6 py-2 text-sm text-slate-500 hover:bg-slate-100">
           キャンセル
         </Link>
