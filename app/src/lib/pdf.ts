@@ -24,6 +24,12 @@ export async function htmlToPdfBuffer(
   try {
     const page = await browser.newPage();
     await page.setContent(html, { waitUntil: "networkidle" });
+    // 斜線の無い0（SlipZero。HTMLに埋め込んだフォント）の読み込みが終わってからPDFにする。
+    // 読み込み前にPDFにすると、0だけ斜線入りのIPAゴシックで印刷されてしまうため
+    await page.evaluate(async () => {
+      await document.fonts.load('16px "SlipZero"', "0").catch(() => []);
+      await document.fonts.ready;
+    });
     const pdf = await page.pdf({
       format: "A4",
       printBackground: true,
@@ -238,6 +244,8 @@ export function pdfResponse(result: PrintedPdf): Response {
     headers: {
       "Content-Type": "application/pdf",
       "Content-Disposition": `inline; filename="${result.filename}"`,
+      // 同じ伝票のPDFを開き直したとき、ブラウザに残った古いPDF（以前のフォントのもの等）を出さない
+      "Cache-Control": "no-store",
     },
   });
 }
