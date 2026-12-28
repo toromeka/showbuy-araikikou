@@ -3,8 +3,9 @@
 import { useRef } from "react";
 import { halfWidthCount, truncateToHalfWidth } from "@/lib/text-width";
 
-// 印刷（IPAゴシック）と同じ形・同じ文字幅の等幅フォント。Windowsでは MSゴシック、無ければ IPAゴシック・BIZ UDゴシック
-const PRINT_FONT = `"MS Gothic", "ＭＳ ゴシック", "IPAGothic", "BIZ UDGothic", "BIZ UDゴシック", monospace`;
+// 印刷（IPAゴシック）と同じ形・同じ文字幅の等幅フォント。Windowsでは MSゴシック、無ければ IPAゴシック・BIZ UDゴシック。
+// 半角の「0」だけは印刷と同じく斜線の無い SlipZero（globals.css の @font-face）
+const PRINT_FONT = `"SlipZero", "MS Gothic", "ＭＳ ゴシック", "IPAGothic", "BIZ UDGothic", "BIZ UDゴシック", monospace`;
 
 type Props = Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "maxLength"> & {
   value: string;

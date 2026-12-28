@@ -18,6 +18,14 @@
   color-scheme: light;
 }
 
+/* 半角の「0」だけに使う、斜線の無い0（IPAゴシックの0から斜線を除いたもの。印刷と同じ形）。
+   商品名・規格など印刷と同じフォントで入力する欄で使う（PrintWidthInput） */
+@font-face {
+  font-family: "SlipZero";
+  src: url("/fonts/slip-zero.ttf") format("truetype");
+  unicode-range: U+0030;
+}
+
 body {
   background: var(--background);
   color: var(--foreground);
