@@ -247,7 +247,7 @@ export async function searchProducts(query: string): Promise<ProductSearchResult
       ],
     },
     orderBy: { code: "asc" },
-    take: 15,
+    take: 200,
     select: { code: true, name: true, spec: true, unit_code: true, sale_price_1: true, standard_cost: true },
   });
 

@@ -129,7 +129,7 @@ export async function searchPurchaseProducts(query: string): Promise<PurchasePro
       ],
     },
     orderBy: { code: "asc" },
-    take: 15,
+    take: 200,
     select: { code: true, name: true, spec: true, unit_code: true, standard_cost: true },
   });
 
