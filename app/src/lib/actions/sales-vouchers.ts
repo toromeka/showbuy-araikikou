@@ -345,3 +345,58 @@ export async function searchSalesPriceHistory(
     note: [l.note, l.note2].filter(Boolean).join(" "),
   }));
 }
+
+// 売上伝票の入力画面の「見積書から反映」: 見積書番号から、見積書の得意先と明細を取り出す。
+// 番号は、そのままの番号か、数字だけなら6桁に0を補った番号で探す（例: 123 → 000123）。
+export type QuotationForSales = {
+  voucher_no: string;
+  quotation_date: string;
+  customer_code: string;
+  customer_name: string;
+  project_name: string;
+  lines: {
+    level: number;
+    product_code: string | null;
+    product_name: string;
+    spec: string | null;
+    unit: string | null;
+    quantity: string | null;
+    cost_price: string | null;
+    quote_price: string | null;
+  }[];
+};
+
+export async function getQuotationForSales(no: string): Promise<{ quotation?: QuotationForSales; error?: string }> {
+  const session = await auth();
+  if (!session?.user) return { error: "ログインが必要です。" };
+  const q = no.trim();
+  if (!q) return { error: "見積書番号を入力してください。" };
+  const candidates = /^\d+$/.test(q) && q.length < 6 ? [q, q.padStart(6, "0")] : [q];
+  const quotation = await prisma.quotations.findFirst({
+    where: { voucher_no: { in: candidates } },
+    include: {
+      customers: { select: { name1: true } },
+      quotation_lines: { orderBy: { line_no: "asc" } },
+    },
+  });
+  if (!quotation) return { error: `見積書番号「${q}」の見積書が見つかりません。` };
+  return {
+    quotation: {
+      voucher_no: quotation.voucher_no,
+      quotation_date: quotation.quotation_date.toISOString().slice(0, 10),
+      customer_code: quotation.customer_code,
+      customer_name: quotation.customers.name1,
+      project_name: [quotation.project_name1, quotation.project_name2].filter(Boolean).join(" "),
+      lines: quotation.quotation_lines.map((l) => ({
+        level: l.level,
+        product_code: l.product_code,
+        product_name: l.product_name ?? "",
+        spec: l.spec,
+        unit: l.unit,
+        quantity: l.quantity != null ? l.quantity.toString() : null,
+        cost_price: l.cost_price != null ? l.cost_price.toString() : null,
+        quote_price: l.quote_price != null ? l.quote_price.toString() : null,
+      })),
+    },
+  };
+}
