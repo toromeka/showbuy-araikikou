@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { checkProductCodes } from "@/lib/product-validation";
 import { roundByMethod } from "@/lib/tax";
 import { withVoucherNoRetry } from "@/lib/voucher-number";
+import { HANDWRITE_PRODUCT_CODE } from "@/lib/product-codes";
 
 export type SalesVoucherLineInput = {
   product_code?: string | null;
@@ -278,4 +279,69 @@ export async function findProductByCode(code: string): Promise<ProductSearchResu
     sale_price_1: p.sale_price_1 != null ? p.sale_price_1.toString() : null,
     standard_cost: p.standard_cost != null ? p.standard_cost.toString() : null,
   };
+}
+
+// 売上伝票の明細の単価の欄でF8: その得意先にその商品を売った履歴（新しい順）。
+// 手打ち用コード（1）の明細は、品名が同じものを探す。
+export type SalesPriceHistoryRow = {
+  key: string;
+  voucher_id: string;
+  voucher_no: string;
+  voucher_date: string;
+  product_name: string;
+  spec: string | null;
+  quantity: string;
+  unit: string | null;
+  sale_price: string | null;
+  cost_price: string | null;
+  note: string;
+};
+
+export async function searchSalesPriceHistory(
+  customerCode: string,
+  productCode: string,
+  productName: string,
+): Promise<SalesPriceHistoryRow[]> {
+  const session = await auth();
+  if (!session?.user) return [];
+  const customer = customerCode.trim();
+  const code = productCode.trim();
+  const name = productName.trim();
+  if (!customer || (!code && !name)) return [];
+  const productWhere =
+    code && code !== HANDWRITE_PRODUCT_CODE
+      ? { product_code: code }
+      : code === HANDWRITE_PRODUCT_CODE
+        ? { product_code: code, product_name: name }
+        : { product_name: name };
+  const lines = await prisma.sales_voucher_lines.findMany({
+    where: { ...productWhere, sales_vouchers: { customer_code: customer } },
+    orderBy: [{ sales_vouchers: { voucher_date: "desc" } }, { sales_vouchers: { voucher_no: "desc" } }, { line_no: "asc" }],
+    take: 50,
+    select: {
+      id: true,
+      product_name: true,
+      spec: true,
+      quantity: true,
+      unit: true,
+      sale_price: true,
+      cost_price: true,
+      note: true,
+      note2: true,
+      sales_vouchers: { select: { id: true, voucher_no: true, voucher_date: true } },
+    },
+  });
+  return lines.map((l) => ({
+    key: l.id.toString(),
+    voucher_id: l.sales_vouchers.id.toString(),
+    voucher_no: l.sales_vouchers.voucher_no,
+    voucher_date: l.sales_vouchers.voucher_date.toISOString().slice(0, 10),
+    product_name: l.product_name,
+    spec: l.spec,
+    quantity: l.quantity.toString(),
+    unit: l.unit,
+    sale_price: l.sale_price != null ? l.sale_price.toString() : null,
+    cost_price: l.cost_price != null ? l.cost_price.toString() : null,
+    note: [l.note, l.note2].filter(Boolean).join(" "),
+  }));
 }

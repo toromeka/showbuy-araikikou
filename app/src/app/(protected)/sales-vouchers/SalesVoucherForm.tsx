@@ -6,10 +6,13 @@ import {
   createSalesVoucher,
   updateSalesVoucher,
   searchProducts,
+  searchSalesPriceHistory,
   type ProductSearchResult,
+  type SalesPriceHistoryRow,
   type SalesVoucherInput,
 } from "@/lib/actions/sales-vouchers";
 import { SearchButton, SearchDialog, openOnF8 } from "@/components/SearchDialog";
+import { PriceHistoryDialog } from "@/components/PriceHistoryDialog";
 import { PrintWidthInput } from "@/components/PrintWidthInput";
 import { DELIVERY_NOTE_NAME_MAX, truncateToHalfWidth } from "@/lib/text-width";
 import { ClosingNotice } from "@/components/ClosingNotice";
@@ -269,7 +272,14 @@ export function SalesVoucherForm({
             </thead>
             <tbody>
               {lines.map((line) => (
-                <LineRow key={line.key} line={line} onChange={updateLine} onRemove={removeLine} />
+                <LineRow
+                  key={line.key}
+                  line={line}
+                  customerCode={customerCode}
+                  customerName={selectedCustomer?.name1 ?? ""}
+                  onChange={updateLine}
+                  onRemove={removeLine}
+                />
               ))}
             </tbody>
           </table>
@@ -341,13 +351,49 @@ export function SalesVoucherForm({
 
 function LineRow({
   line,
+  customerCode,
+  customerName,
   onChange,
   onRemove,
 }: {
   line: LineState;
+  customerCode: string;
+  customerName: string;
   onChange: (key: string, patch: Partial<LineState>) => void;
   onRemove: (key: string) => void;
 }) {
+  // 売上単価の欄でF8: この得意先にこの商品を売った履歴
+  const [histOpen, setHistOpen] = useState(false);
+  const [histLoading, setHistLoading] = useState(false);
+  const [histRows, setHistRows] = useState<SalesPriceHistoryRow[]>([]);
+  const [histMessage, setHistMessage] = useState<string | null>(null);
+  const priceRef = useRef<HTMLInputElement>(null);
+
+  async function openHistory() {
+    setHistRows([]);
+    setHistOpen(true);
+    if (!customerCode.trim()) {
+      setHistMessage("先に得意先を入力してください。");
+      return;
+    }
+    if (!line.product_code.trim() && !line.product_name.trim()) {
+      setHistMessage("先に商品を入力してください。");
+      return;
+    }
+    setHistMessage(null);
+    setHistLoading(true);
+    try {
+      setHistRows(await searchSalesPriceHistory(customerCode, line.product_code, line.product_name));
+    } finally {
+      setHistLoading(false);
+    }
+  }
+
+  function closeHistory() {
+    setHistOpen(false);
+    setTimeout(() => priceRef.current?.focus(), 0);
+  }
+
   const [query, setQuery] = useState(line.product_name);
   const [results, setResults] = useState<ProductSearchResult[]>([]);
   const [open, setOpen] = useState(false);
@@ -498,11 +544,31 @@ function LineRow({
       </td>
       <td className="py-1 pr-2">
         <input
+          ref={priceRef}
           type="number"
           step="0.01"
           value={line.sale_price}
           onChange={(e) => onChange(line.key, { sale_price: e.target.value })}
+          onKeyDown={openOnF8(openHistory)}
+          title="F8でこの得意先への売上履歴"
+          aria-label="売上単価"
           className="input"
+        />
+        {/* スマホ・タブレットにはF8キーが無いため、押して開くこともできる */}
+        <button type="button" onClick={openHistory} className="mt-0.5 text-xs text-blue-600 hover:underline" title="この得意先への売上履歴（F8）">
+          履歴
+        </button>
+        <PriceHistoryDialog
+          open={histOpen}
+          title={`売上履歴: ${customerName || customerCode} ／ ${line.product_name || line.product_code}`}
+          loading={histLoading}
+          rows={histRows}
+          message={histMessage}
+          onSelect={(r) => {
+            onChange(line.key, { sale_price: r.sale_price ?? "" });
+            closeHistory();
+          }}
+          onClose={closeHistory}
         />
       </td>
       <td className="py-2 pr-4 text-right text-slate-700">{Math.round(saleAmount).toLocaleString()}</td>
