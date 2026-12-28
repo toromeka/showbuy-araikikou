@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { MobileNav } from "./_components/MobileNav";
 import { WorkBackground } from "./_components/WorkBackground";
+import { NumberInputGuard } from "./_components/NumberInputGuard";
 import { workColorFor } from "@/lib/work-colors";
 import { signOut } from "@/auth";
 import { getCurrentUser, isAdmin } from "@/lib/current-user";
@@ -48,6 +49,7 @@ export default async function ProtectedLayout({ children }: { children: React.Re
 
   return (
     <WorkBackground>
+      <NumberInputGuard />
       <header className="sticky top-0 z-40 border-b border-slate-200 bg-white md:static">
         {/* パソコン（幅768px以上） */}
         <div className="hidden items-center justify-between gap-6 px-6 py-3 md:flex">
