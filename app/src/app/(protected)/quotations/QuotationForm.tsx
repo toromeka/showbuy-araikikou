@@ -301,7 +301,7 @@ export function QuotationForm({
         setError(result.error);
         return;
       }
-      const query = printOnSave ? await printAfterSave("quotation", result.id!) : "";
+      const query = printOnSave ? `?${await printAfterSave("quotation", result.id!)}` : "";
       router.push(`/quotations/${result.id}${query}`);
     });
   }

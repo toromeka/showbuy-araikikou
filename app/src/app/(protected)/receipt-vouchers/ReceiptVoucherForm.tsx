@@ -39,6 +39,7 @@ function emptyLine(): LineState {
 }
 
 export function ReceiptVoucherForm({
+  initialVoucherDate,
   mode,
   voucherId,
   customers,
@@ -49,6 +50,8 @@ export function ReceiptVoucherForm({
   voucherId?: string;
   customers: CustomerOption[];
   banks: BankOption[];
+  // 新規登録で続けて入力するときの伝票日付の初期値（前に保存した伝票の日付）
+  initialVoucherDate?: string;
   defaults?: {
     customer_code: string;
     voucher_date: string;
@@ -67,7 +70,7 @@ export function ReceiptVoucherForm({
 
   const [customerCode, setCustomerCode] = useState(defaults?.customer_code ?? "");
   const [voucherDate, setVoucherDate] = useState(
-    defaults?.voucher_date ?? new Date().toISOString().slice(0, 10),
+    defaults?.voucher_date ?? initialVoucherDate ?? new Date().toISOString().slice(0, 10),
   );
   const [periodFrom, setPeriodFrom] = useState(defaults?.period_from ?? "");
   const [periodTo, setPeriodTo] = useState(defaults?.period_to ?? "");
@@ -129,7 +132,8 @@ export function ReceiptVoucherForm({
         setError(result.error);
         return;
       }
-      router.push(`/receipt-vouchers/${result.id}`);
+      // 新規は保存したらすぐ次の伝票の入力画面へ（保存した伝票は画面の上のお知らせから開ける）。編集は伝票の画面へ
+      router.push(mode === "create" ? `/receipt-vouchers/new?saved=${result.id}&date=${voucherDate}` : `/receipt-vouchers/${result.id}`);
     });
   }
 
@@ -145,6 +149,7 @@ export function ReceiptVoucherForm({
                 onChange={(e) => setCustomerCode(e.target.value)}
                 onKeyDown={openOnF8(() => setCustomerDialogOpen(true))}
                 placeholder="コード入力 or F8で検索"
+                autoFocus={mode === "create"}
                 required
                 className="input min-w-0 flex-1"
               />

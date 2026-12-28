@@ -100,9 +100,11 @@ try {
   await lineRows().nth(2).locator('input[aria-label="商品名"]').fill("追加の手打ち品");
   await lineRows().nth(2).locator('input[aria-label="売上単価"]').fill("100");
   await page.click('main button[type="submit"]:has-text("保存")');
-  await page.waitForURL(/\/sales-vouchers\/\d+$/, { timeout: 15000 }).catch(async (e) => {
+  await page.waitForURL(/\/sales-vouchers\/new\?saved=\d+/, { timeout: 15000 }).catch(async (e) => {
     throw new Error(`${e.message} / 画面のエラー: ${await page.locator("p.bg-red-50").allTextContents()}`);
   });
+  // 新規保存後は次の伝票の入力画面（?saved=ID）に戻るので、保存した伝票の画面を開く
+  await page.goto(page.url().replace(/\/new\?saved=(\d+).*$/, "/$1"));
   createdSales.push(page.url().split("/").pop());
   const saved = (await db.query(`SELECT sales_amount::int AS a, (SELECT count(*) FROM sales_voucher_lines WHERE voucher_id = $1)::int AS n FROM sales_vouchers WHERE id = $1`, [createdSales[0]])).rows[0];
   // 3×1200 + 1×5000 + 1×100
