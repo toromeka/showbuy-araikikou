@@ -1,5 +1,6 @@
 "use client";
 
+import { DraftBanner, useFormDraft } from "@/components/FormDraft";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -262,6 +263,30 @@ export function QuotationForm({
     next?.focus();
   }
 
+  // 入力途中の内容をこのブラウザに自動保存し、エラーで読み込み直したときなどに「戻す」で戻せるようにする
+  const draft = useFormDraft(
+    mode === "create" ? "draft:quotation:new" : `draft:quotation:edit:${quotationId}`,
+    { customerCode, staffCode, quotationDate, referenceNo, subNo, counterpartStaff, projectName1, projectName2, conditions, remarks, isHierarchical, taxCalculated, lines },
+    (d) => {
+      setCustomerCode(d.customerCode);
+      setStaffCode(d.staffCode);
+      setQuotationDate(d.quotationDate);
+      setReferenceNo(d.referenceNo);
+      setSubNo(d.subNo);
+      setCounterpartStaff(d.counterpartStaff);
+      setProjectName1(d.projectName1);
+      setProjectName2(d.projectName2);
+      setConditions(d.conditions);
+      setRemarks(d.remarks);
+      setIsHierarchical(d.isHierarchical);
+      setTaxCalculated(d.taxCalculated);
+      setShowProject2(!!d.projectName2);
+      setShowOther(!!(d.referenceNo || d.subNo || d.remarks));
+      // 明細の行の部品を作り直すため、行の目印は新しくする
+      setLines(d.lines.map((l) => ({ ...l, key: emptyLine().key })));
+    },
+  );
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -302,6 +327,7 @@ export function QuotationForm({
         setError(result.error);
         return;
       }
+      draft.clear();
       const query = printOnSave ? `?${await printAfterSave("quotation", result.id!)}` : "";
       router.push(`/quotations/${result.id}${query}`);
     });
@@ -329,6 +355,7 @@ export function QuotationForm({
 
   return (
     <form onSubmit={handleSubmit} onKeyDown={handleKeyDown} {...halfWidthFormHandlers} className="space-y-6">
+      {draft.pending && <DraftBanner at={draft.pending.at} onRestore={draft.restore} onDiscard={draft.discard} />}
       <section className="rounded-lg border border-slate-200 bg-white p-6">
         <div className="grid gap-x-8 gap-y-4 lg:grid-cols-2">
           {/* 左側: 宛先・御見積金額（印刷の左上と同じ並び） */}

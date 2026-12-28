@@ -1,5 +1,6 @@
 "use client";
 
+import { DraftBanner, useFormDraft } from "@/components/FormDraft";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -216,6 +217,21 @@ export function SalesVoucherForm({
     });
   }
 
+  // 入力途中の内容をこのブラウザに自動保存し、エラーで読み込み直したときなどに「戻す」で戻せるようにする
+  const draft = useFormDraft(
+    mode === "create" ? "draft:sales:new" : `draft:sales:edit:${voucherId}`,
+    { customerCode, voucherDate, staffCode, isCashSale, remarks, lines },
+    (d) => {
+      setCustomerCode(d.customerCode);
+      setVoucherDate(d.voucherDate);
+      setStaffCode(d.staffCode);
+      setIsCashSale(d.isCashSale);
+      setRemarks(d.remarks);
+      // 明細の行の部品を作り直すため、行の目印は新しくする
+      setLines(d.lines.map((l) => ({ ...l, key: emptyLine().key })));
+    },
+  );
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -250,6 +266,7 @@ export function SalesVoucherForm({
       }
       const print = printOnSave ? await printAfterSave("delivery_note", result.id!) : "";
       // 新規は保存したらすぐ次の伝票の入力画面へ（保存した伝票は画面の上のお知らせから開ける）。編集は伝票の画面へ
+      draft.clear();
       router.push(
         mode === "create"
           ? `/sales-vouchers/new?saved=${result.id}&date=${voucherDate}${print ? `&${print}` : ""}`
@@ -260,6 +277,7 @@ export function SalesVoucherForm({
 
   return (
     <form onSubmit={handleSubmit} onKeyDown={handleSalesEnter} {...halfWidthFormHandlers} className="space-y-6">
+      {draft.pending && <DraftBanner at={draft.pending.at} onRestore={draft.restore} onDiscard={draft.discard} />}
       <section className="rounded-lg border border-slate-200 bg-white p-6">
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1.6fr)_auto]">
           <label className="block">
