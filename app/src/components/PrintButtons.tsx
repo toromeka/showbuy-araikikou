@@ -10,6 +10,9 @@ type Props = {
   previewHref: string;
   // 一覧表の行の中に置くときは小さく表示する
   compact?: boolean;
+  // 入力画面の「保存と同時に印刷」で依頼済みの印刷（詳細画面でその状況を表示する）
+  initialJob?: { jobId: string; cassette: number } | null;
+  initialError?: string | null;
 };
 
 type View =
@@ -23,12 +26,23 @@ const POLL_MS = 2000;
 
 // 「プレビュー」（PDFを別タブで開く）と「印刷する」（事務所のプリンターの指定カセットへ直接印刷）のボタン。
 // 印刷を依頼したあとは、印刷が終わるまで状況を表示する。
-export function PrintButtons({ docType, targetId, previewHref, compact }: Props) {
-  const [view, setView] = useState<View>({ kind: "idle" });
+export function PrintButtons({ docType, targetId, previewHref, compact, initialJob, initialError }: Props) {
+  const [view, setView] = useState<View>(() =>
+    initialJob
+      ? { kind: "waiting", jobId: initialJob.jobId, cassette: initialJob.cassette, agentOnline: true, status: "pending" }
+      : initialError
+        ? { kind: "error", message: `保存しましたが、印刷を依頼できませんでした: ${initialError}` }
+        : { kind: "idle" },
+  );
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => () => {
-    if (timer.current) clearTimeout(timer.current);
+  useEffect(() => {
+    if (initialJob) poll(initialJob.jobId, initialJob.cassette);
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+    };
+    // 最初に表示したときだけ（依頼済みの印刷の状況を追う）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function poll(jobId: string, cassette: number) {

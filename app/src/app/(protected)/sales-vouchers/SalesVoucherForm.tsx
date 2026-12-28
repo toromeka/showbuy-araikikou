@@ -14,6 +14,8 @@ import {
 } from "@/lib/actions/sales-vouchers";
 import { SearchButton, SearchDialog, openOnF8 } from "@/components/SearchDialog";
 import { PriceHistoryDialog } from "@/components/PriceHistoryDialog";
+import { PrintOnSaveCheckbox, printAfterSave, usePrintOnSave } from "@/components/PrintOnSave";
+import { handleVoucherEnter } from "@/lib/form-enter";
 import { PrintWidthInput } from "@/components/PrintWidthInput";
 import { DELIVERY_NOTE_NAME_MAX, truncateToHalfWidth } from "@/lib/text-width";
 import { ClosingNotice } from "@/components/ClosingNotice";
@@ -90,6 +92,7 @@ export function SalesVoucherForm({
   const [remarks, setRemarks] = useState(defaults?.remarks ?? "");
   const [lines, setLines] = useState<LineState[]>(defaults?.lines?.length ? defaults.lines : [emptyLine()]);
   const [customerDialogOpen, setCustomerDialogOpen] = useState(false);
+  const [printOnSave, setPrintOnSave] = usePrintOnSave("delivery_note");
 
   const selectedCustomer = customers.find((c) => c.code === customerCode);
 
@@ -233,12 +236,13 @@ export function SalesVoucherForm({
         setError(result.error);
         return;
       }
-      router.push(`/sales-vouchers/${result.id}`);
+      const query = printOnSave ? await printAfterSave("delivery_note", result.id!) : "";
+      router.push(`/sales-vouchers/${result.id}${query}`);
     });
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
+    <form onSubmit={handleSubmit} onKeyDown={handleVoucherEnter} className="space-y-6">
       <section className="rounded-lg border border-slate-200 bg-white p-6">
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <label className="block">
@@ -405,7 +409,7 @@ export function SalesVoucherForm({
 
       {error && <p className="rounded bg-red-50 px-4 py-3 text-sm text-red-600">{error}</p>}
 
-      <div className="flex gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <button
           type="submit"
           disabled={isPending}
@@ -413,6 +417,7 @@ export function SalesVoucherForm({
         >
           {isPending ? "保存中..." : "保存"}
         </button>
+        <PrintOnSaveCheckbox checked={printOnSave} onChange={setPrintOnSave} label="伝票発行（保存と同時に納品書を印刷）" />
         <a href="/sales-vouchers" className="rounded px-6 py-2 text-sm text-slate-500 hover:bg-slate-100">
           キャンセル
         </a>

@@ -1,5 +1,6 @@
 "use client";
 
+import { handleVoucherEnter } from "@/lib/form-enter";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -127,7 +128,7 @@ export function PaymentVoucherForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
+    <form onSubmit={handleSubmit} onKeyDown={handleVoucherEnter} className="space-y-6">
       <section className="rounded-lg border border-slate-200 bg-white p-6">
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <label className="block">
