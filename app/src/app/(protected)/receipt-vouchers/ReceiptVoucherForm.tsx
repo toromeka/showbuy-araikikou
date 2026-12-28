@@ -1,5 +1,6 @@
 "use client";
 
+import { DraftBanner, useFormDraft } from "@/components/FormDraft";
 import { handleVoucherEnter } from "@/lib/form-enter";
 import { halfWidthFormHandlers } from "@/lib/halfwidth";
 import { useMemo, useState, useTransition } from "react";
@@ -101,6 +102,24 @@ export function ReceiptVoucherForm({
     setLines((prev) => [...prev, emptyLine()]);
   }
 
+  // 入力途中の内容をこのブラウザに自動保存し、エラーで読み込み直したときなどに「戻す」で戻せるようにする
+  const draft = useFormDraft(
+    mode === "create" ? "draft:receipt:new" : `draft:receipt:edit:${voucherId}`,
+    { customerCode, voucherDate, periodFrom, periodTo, billedAmount, salesAmount, taxAmount, printReceipt, lines },
+    (d) => {
+      setCustomerCode(d.customerCode);
+      setVoucherDate(d.voucherDate);
+      setPeriodFrom(d.periodFrom);
+      setPeriodTo(d.periodTo);
+      setBilledAmount(d.billedAmount);
+      setSalesAmount(d.salesAmount);
+      setTaxAmount(d.taxAmount);
+      setPrintReceipt(d.printReceipt);
+      // 明細の行の部品を作り直すため、行の目印は新しくする
+      setLines(d.lines.map((l) => ({ ...l, key: emptyLine().key })));
+    },
+  );
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -134,12 +153,14 @@ export function ReceiptVoucherForm({
         return;
       }
       // 新規は保存したらすぐ次の伝票の入力画面へ（保存した伝票は画面の上のお知らせから開ける）。編集は伝票の画面へ
+      draft.clear();
       router.push(mode === "create" ? `/receipt-vouchers/new?saved=${result.id}&date=${voucherDate}` : `/receipt-vouchers/${result.id}`);
     });
   }
 
   return (
     <form onSubmit={handleSubmit} onKeyDown={handleVoucherEnter} {...halfWidthFormHandlers} className="space-y-6">
+      {draft.pending && <DraftBanner at={draft.pending.at} onRestore={draft.restore} onDiscard={draft.discard} />}
       <section className="rounded-lg border border-slate-200 bg-white p-6">
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <label className="block">
