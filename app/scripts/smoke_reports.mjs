@@ -73,7 +73,9 @@ try {
   await svNumberInputs.nth(0).fill("2"); // 数量
   await svNumberInputs.nth(2).fill("1000"); // 売上単価
   await page.click('button:has-text("保存")');
-  await page.waitForURL(/\/sales-vouchers\/\d+$/, { timeout: 15000 });
+  await page.waitForURL(/\/sales-vouchers\/new\?saved=\d+/, { timeout: 15000 });
+  // 新規保存後は次の伝票の入力画面（?saved=ID）に戻るので、保存した伝票の画面を開く
+  await page.goto(page.url().replace(/\/new\?saved=(\d+).*$/, "/$1"));
   const salesVoucherUrl = page.url();
   const salesVoucherId = salesVoucherUrl.match(/\/sales-vouchers\/(\d+)$/)?.[1];
   log("sales voucher created", true, salesVoucherUrl);
@@ -97,7 +99,9 @@ try {
     await nums.nth(2).fill("1000");
   }
   await page.click('button:has-text("保存")');
-  await page.waitForURL(/\/sales-vouchers\/\d+$/, { timeout: 15000 });
+  await page.waitForURL(/\/sales-vouchers\/new\?saved=\d+/, { timeout: 15000 });
+  // 新規保存後は次の伝票の入力画面（?saved=ID）に戻るので、保存した伝票の画面を開く
+  await page.goto(page.url().replace(/\/new\?saved=(\d+).*$/, "/$1"));
   const longVoucherUrl = page.url();
   const longVoucherId = longVoucherUrl.match(/\/sales-vouchers\/(\d+)$/)?.[1];
   log("9品番の売上伝票を作成（改ページ確認用）", true, longVoucherUrl);
@@ -135,7 +139,7 @@ try {
   // 3. 請求更新を実行 → 請求書PDF
   await page.goto(`${BASE_URL}/billing-closings/new`);
   await page.waitForSelector("select");
-  await page.locator("select").selectOption("31"); // 締日: 月末
+  await page.locator("select").first().selectOption("31"); // 締日: 月末
   await page.click('button:has-text("プレビュー")');
   await page.waitForSelector("table", { timeout: 15000 });
   page.once("dialog", (d) => d.accept());

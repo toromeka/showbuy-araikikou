@@ -56,6 +56,7 @@ function emptyLine(): LineState {
 }
 
 export function SalesVoucherForm({
+  initialVoucherDate,
   mode,
   voucherId,
   customers,
@@ -71,6 +72,8 @@ export function SalesVoucherForm({
   taxRates: TaxRateRow[];
   // 新規登録のときの担当者の初期値（ログインしているユーザーに紐付いた担当者。得意先を選ぶと得意先の担当者に切り替わる）
   initialStaffCode?: string | null;
+  // 新規登録で続けて入力するときの伝票日付の初期値（前に保存した伝票の日付）
+  initialVoucherDate?: string;
   defaults?: {
     customer_code: string;
     voucher_date: string;
@@ -86,7 +89,7 @@ export function SalesVoucherForm({
 
   const [customerCode, setCustomerCode] = useState(defaults?.customer_code ?? "");
   const [voucherDate, setVoucherDate] = useState(
-    defaults?.voucher_date ?? new Date().toISOString().slice(0, 10),
+    defaults?.voucher_date ?? initialVoucherDate ?? new Date().toISOString().slice(0, 10),
   );
   const [staffCode, setStaffCode] = useState(defaults?.staff_code ?? initialStaffCode ?? "");
   const [isCashSale, setIsCashSale] = useState(defaults?.is_cash_sale ?? false);
@@ -237,15 +240,20 @@ export function SalesVoucherForm({
         setError(result.error);
         return;
       }
-      const query = printOnSave ? await printAfterSave("delivery_note", result.id!) : "";
-      router.push(`/sales-vouchers/${result.id}${query}`);
+      const print = printOnSave ? await printAfterSave("delivery_note", result.id!) : "";
+      // 新規は保存したらすぐ次の伝票の入力画面へ（保存した伝票は画面の上のお知らせから開ける）。編集は伝票の画面へ
+      router.push(
+        mode === "create"
+          ? `/sales-vouchers/new?saved=${result.id}&date=${voucherDate}${print ? `&${print}` : ""}`
+          : `/sales-vouchers/${result.id}${print ? `?${print}` : ""}`,
+      );
     });
   }
 
   return (
     <form onSubmit={handleSubmit} onKeyDown={handleVoucherEnter} className="space-y-6">
       <section className="rounded-lg border border-slate-200 bg-white p-6">
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1.6fr)_auto]">
           <label className="block">
             <span className="mb-1 block text-xs font-medium text-slate-600">得意先（F8で検索）</span>
             <div className="flex gap-1">
@@ -254,6 +262,7 @@ export function SalesVoucherForm({
                 onChange={(e) => handleCustomerChange(e.target.value)}
                 onKeyDown={openOnF8(() => setCustomerDialogOpen(true))}
                 placeholder="コード入力 or F8で検索"
+                autoFocus={mode === "create"}
                 required
                 className="input min-w-0 flex-1"
               />
@@ -273,6 +282,36 @@ export function SalesVoucherForm({
               className="input"
             />
           </label>
+          <div className="block">
+            <label htmlFor="quotation-no" className="mb-1 block text-xs font-medium text-slate-600">
+              見積書番号（明細に反映）
+            </label>
+            <div className="flex gap-1">
+              <input
+                id="quotation-no"
+                value={quotationNo}
+                onChange={(e) => setQuotationNo(e.target.value)}
+                onKeyDown={(e) => {
+                  // フォームの送信を防ぎ、Enterでも反映する
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    if (quotationNo.trim()) applyQuotation();
+                  }
+                }}
+                placeholder="例: 000123"
+                className="input min-w-0 flex-1"
+                aria-label="見積書番号"
+              />
+              <button
+                type="button"
+                onClick={applyQuotation}
+                disabled={isQuotationPending || !quotationNo.trim()}
+                className="shrink-0 rounded border border-blue-300 bg-blue-50 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+              >
+                {isQuotationPending ? "読込中" : "反映"}
+              </button>
+            </div>
+          </div>
           <fieldset>
             <legend className="mb-1 block text-xs font-medium text-slate-600">担当者</legend>
             {/* 担当者は数人なので、押して選ぶ切り替えにする（1人だけ選べる）。
@@ -307,6 +346,11 @@ export function SalesVoucherForm({
             <span className="text-sm text-slate-700">現金売上</span>
           </label>
         </div>
+        {quotationMessage && (
+          <p className={`mt-3 rounded px-3 py-2 text-xs ${quotationMessage.ok ? "bg-green-50 text-green-700" : "bg-red-50 text-red-600"}`}>
+            {quotationMessage.text}
+          </p>
+        )}
         <label className="mt-4 block">
           <span className="mb-1 block text-xs font-medium text-slate-600">摘要</span>
           <input value={remarks} onChange={(e) => setRemarks(e.target.value)} className="input" />
@@ -317,42 +361,7 @@ export function SalesVoucherForm({
       </section>
 
       <section className="rounded-lg border border-slate-200 bg-white p-6">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-sm font-bold text-slate-600">明細</h2>
-          <div className="flex items-center gap-2">
-            <label htmlFor="quotation-no" className="text-xs text-slate-500">
-              見積書番号
-            </label>
-            <input
-              id="quotation-no"
-              value={quotationNo}
-              onChange={(e) => setQuotationNo(e.target.value)}
-              onKeyDown={(e) => {
-                // フォームの送信を防ぎ、Enterでも反映する
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  if (quotationNo.trim()) applyQuotation();
-                }
-              }}
-              placeholder="例: 000123"
-              className="input w-32"
-              aria-label="見積書番号"
-            />
-            <button
-              type="button"
-              onClick={applyQuotation}
-              disabled={isQuotationPending || !quotationNo.trim()}
-              className="rounded border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50"
-            >
-              {isQuotationPending ? "読み込み中..." : "反映"}
-            </button>
-          </div>
-        </div>
-        {quotationMessage && (
-          <p className={`mb-3 rounded px-3 py-2 text-xs ${quotationMessage.ok ? "bg-green-50 text-green-700" : "bg-red-50 text-red-600"}`}>
-            {quotationMessage.text}
-          </p>
-        )}
+        <h2 className="mb-4 text-sm font-bold text-slate-600">明細</h2>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[960px] text-sm">
             <thead className="text-left text-xs text-slate-500">

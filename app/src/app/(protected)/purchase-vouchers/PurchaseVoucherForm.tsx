@@ -48,6 +48,7 @@ export function emptyLine(): LineState {
 }
 
 export function PurchaseVoucherForm({
+  initialVoucherDate,
   mode,
   voucherId,
   suppliers,
@@ -61,6 +62,8 @@ export function PurchaseVoucherForm({
   suppliers: SupplierOption[];
   staffOptions: StaffOption[];
   taxRates: TaxRateRow[];
+  // 新規登録で続けて入力するときの伝票日付の初期値（前に保存した伝票の日付）
+  initialVoucherDate?: string;
   defaults?: {
     supplier_code: string;
     voucher_date: string;
@@ -82,7 +85,7 @@ export function PurchaseVoucherForm({
 
   const [supplierCode, setSupplierCode] = useState(defaults?.supplier_code ?? "");
   const [voucherDate, setVoucherDate] = useState(
-    defaults?.voucher_date ?? new Date().toISOString().slice(0, 10),
+    defaults?.voucher_date ?? initialVoucherDate ?? new Date().toISOString().slice(0, 10),
   );
   const [staffCode, setStaffCode] = useState(defaults?.staff_code ?? "");
   const [remarks, setRemarks] = useState(defaults?.remarks ?? "");
@@ -173,7 +176,8 @@ export function PurchaseVoucherForm({
         router.refresh();
         return;
       }
-      router.push(`/purchase-vouchers/${result.id}`);
+      // 新規は保存したらすぐ次の伝票の入力画面へ（保存した伝票は画面の上のお知らせから開ける）。編集は伝票の画面へ
+      router.push(mode === "create" ? `/purchase-vouchers/new?saved=${result.id}&date=${voucherDate}` : `/purchase-vouchers/${result.id}`);
     });
   }
 
@@ -189,6 +193,7 @@ export function PurchaseVoucherForm({
                 onChange={(e) => handleSupplierChange(e.target.value)}
                 onKeyDown={openOnF8(() => setSupplierDialogOpen(true))}
                 placeholder="コード入力 or F8で検索"
+                autoFocus={mode === "create"}
                 required
                 className="input min-w-0 flex-1"
               />

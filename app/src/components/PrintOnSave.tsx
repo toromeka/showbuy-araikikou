@@ -40,10 +40,8 @@ export function PrintOnSaveCheckbox({ checked, onChange, label }: { checked: boo
   );
 }
 
-// 保存した後、印刷を依頼して、詳細画面に印刷の状況を表示させるためのURLの後ろ（?print_job=…）を返す
+// 保存した後、印刷を依頼して、次の画面に印刷の状況を表示させるためのURLのパラメータ（print_job=…&cassette=…）を返す
 export async function printAfterSave(docType: DocType, id: string): Promise<string> {
   const r = await requestPrint(docType, id);
-  return r.ok
-    ? `?print_job=${encodeURIComponent(r.jobId)}&cassette=${r.cassette}`
-    : `?print_error=${encodeURIComponent(r.message)}`;
+  return r.ok ? `print_job=${encodeURIComponent(r.jobId)}&cassette=${r.cassette}` : `print_error=${encodeURIComponent(r.message)}`;
 }

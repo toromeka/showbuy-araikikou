@@ -58,7 +58,9 @@ try {
   await purchaseNumberInputs.nth(0).fill("10");
   await purchaseNumberInputs.nth(1).fill("200");
   await page.click('button:has-text("保存")');
-  await page.waitForURL(/\/purchase-vouchers\/\d+$/, { timeout: 15000 });
+  await page.waitForURL(/\/purchase-vouchers\/new\?saved=\d+/, { timeout: 15000 });
+  // 新規保存後は次の伝票の入力画面（?saved=ID）に戻るので、保存した伝票の画面を開く
+  await page.goto(page.url().replace(/\/new\?saved=(\d+).*$/, "/$1"));
   const purchaseVoucherUrl = page.url();
   log("purchase voucher created (入庫 10)", true, purchaseVoucherUrl);
 
@@ -81,7 +83,9 @@ try {
   await salesNumberInputs.nth(1).fill("100"); // 仕入単価(原価)
   await salesNumberInputs.nth(2).fill("300"); // 売上単価
   await page.click('button:has-text("保存")');
-  await page.waitForURL(/\/sales-vouchers\/\d+$/, { timeout: 15000 });
+  await page.waitForURL(/\/sales-vouchers\/new\?saved=\d+/, { timeout: 15000 });
+  // 新規保存後は次の伝票の入力画面（?saved=ID）に戻るので、保存した伝票の画面を開く
+  await page.goto(page.url().replace(/\/new\?saved=(\d+).*$/, "/$1"));
   const salesVoucherUrl = page.url();
   log("sales voucher created (出庫 4)", true, salesVoucherUrl);
 

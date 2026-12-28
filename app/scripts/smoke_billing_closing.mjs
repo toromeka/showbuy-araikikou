@@ -53,7 +53,9 @@ try {
   await numberInputs.nth(0).fill("2"); // 数量
   await numberInputs.nth(2).fill("1000"); // 売上単価
   await page.click('button:has-text("保存")');
-  await page.waitForURL(/\/sales-vouchers\/\d+$/, { timeout: 15000 });
+  await page.waitForURL(/\/sales-vouchers\/new\?saved=\d+/, { timeout: 15000 });
+  // 新規保存後は次の伝票の入力画面（?saved=ID）に戻るので、保存した伝票の画面を開く
+  await page.goto(page.url().replace(/\/new\?saved=(\d+).*$/, "/$1"));
   const voucherUrl = page.url();
   log("sales voucher created", true, voucherUrl);
 
