@@ -12,6 +12,7 @@ export const WORK_COLORS: { prefix: string; label: string; color: string }[] = [
   { prefix: "/receipt-scan", label: "スキャン入金取込", color: "#efe4d4" }, // 入金伝票と同じ（入金チェックリストから入金伝票を作る作業）
   { prefix: "/payment-vouchers", label: "支払伝票", color: "#ede9fe" }, // 薄い紫
   { prefix: "/payment-closings", label: "仕入支払更新", color: "#ffedd5" }, // 薄いオレンジ
+  { prefix: "/supplier-ledger", label: "仕入先元帳", color: "#ffedd5" }, // 仕入支払更新と同じ（仕入と支払の確認）
 ];
 
 export const DEFAULT_BACKGROUND = "#f8fafc"; // 薄い灰色（slate-50）
