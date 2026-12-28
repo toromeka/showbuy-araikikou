@@ -1,6 +1,7 @@
 "use client";
 
 import { handleVoucherEnter } from "@/lib/form-enter";
+import { UnitInput } from "@/components/UnitInput";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -461,10 +462,12 @@ function LineRow({
         />
       </td>
       <td className="py-1 pr-2">
-        <input
+        <UnitInput
           value={line.unit}
-          onChange={(e) => onChange(line.key, { unit: e.target.value })}
-          className="input"
+          onChange={(v) => onChange(line.key, { unit: v })}
+          productCode={line.product_code}
+          productName={line.product_name}
+          spec={line.spec}
         />
       </td>
       <td className="py-1 pr-2">

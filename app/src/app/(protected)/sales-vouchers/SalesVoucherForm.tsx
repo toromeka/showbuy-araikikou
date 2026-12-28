@@ -14,6 +14,7 @@ import {
 } from "@/lib/actions/sales-vouchers";
 import { SearchButton, SearchDialog, openOnF8 } from "@/components/SearchDialog";
 import { PriceHistoryDialog } from "@/components/PriceHistoryDialog";
+import { UnitInput } from "@/components/UnitInput";
 import { PrintOnSaveCheckbox, printAfterSave, usePrintOnSave } from "@/components/PrintOnSave";
 import { handleVoucherEnter } from "@/lib/form-enter";
 import { PrintWidthInput } from "@/components/PrintWidthInput";
@@ -616,10 +617,12 @@ function LineRow({
         />
       </td>
       <td className="py-1 pr-2">
-        <input
+        <UnitInput
           value={line.unit}
-          onChange={(e) => onChange(line.key, { unit: e.target.value })}
-          className="input"
+          onChange={(v) => onChange(line.key, { unit: v })}
+          productCode={line.product_code}
+          productName={line.product_name}
+          spec={line.spec}
         />
       </td>
       <td className="py-1 pr-2">

@@ -12,6 +12,7 @@ import {
 import { searchProducts, type ProductSearchResult } from "@/lib/actions/sales-vouchers";
 import { SearchButton, SearchDialog, openOnF8 } from "@/components/SearchDialog";
 import { PrintOnSaveCheckbox, printAfterSave, usePrintOnSave } from "@/components/PrintOnSave";
+import { UnitInput } from "@/components/UnitInput";
 import { ProductCodeInput } from "@/components/ProductCodeInput";
 import { PrintWidthInput } from "@/components/PrintWidthInput";
 import { HANDWRITE_PRODUCT_CODE } from "@/lib/product-codes";
@@ -868,13 +869,13 @@ function LineRow({
             />
           </td>
           <td className="py-1 pr-2">
-            <input
+            <UnitInput
               value={line.unit}
-              onChange={(e) => onChange(line.key, { unit: e.target.value })}
-              maxLength={10}
-              aria-label="単位"
-              data-nav
-              className="input"
+              onChange={(v) => onChange(line.key, { unit: v })}
+              productCode={line.product_code}
+              productName={line.product_name}
+              spec={line.spec}
+              inputProps={{ "data-nav": true } as React.InputHTMLAttributes<HTMLInputElement>}
             />
           </td>
           <td className="py-1 pr-2">
