@@ -1,5 +1,6 @@
 "use client";
 
+import { PriceHistoryInput } from "@/components/PriceHistoryDialog";
 import { DraftBanner, useFormDraft } from "@/components/FormDraft";
 import { handleLineEnter, useAddLineAndFocus } from "@/lib/form-enter";
 import { halfWidthFormHandlers } from "@/lib/halfwidth";
@@ -10,6 +11,7 @@ import {
   createPurchaseVoucher,
   updatePurchaseVoucher,
   searchPurchaseProducts,
+  searchPurchasePriceHistory,
   type PurchaseProductSearchResult,
   type PurchaseVoucherInput,
 } from "@/lib/actions/purchase-vouchers";
@@ -298,7 +300,7 @@ export function PurchaseVoucherForm({
             </thead>
             <tbody>
               {lines.map((line) => (
-                <LineRow key={line.key} line={line} onChange={updateLine} onRemove={removeLine} />
+                <LineRow key={line.key} line={line} supplierCode={supplierCode} supplierName={selectedSupplier?.name1 ?? ""} onChange={updateLine} onRemove={removeLine} />
               ))}
             </tbody>
           </table>
@@ -372,10 +374,14 @@ const PURCHASE_LINE_ENTER_ORDER = ["商品コード", "商品名", "単位", "�
 
 function LineRow({
   line,
+  supplierCode,
+  supplierName,
   onChange,
   onRemove,
 }: {
   line: LineState;
+  supplierCode: string;
+  supplierName: string;
   onChange: (key: string, patch: Partial<LineState>) => void;
   onRemove: (key: string) => void;
 }) {
@@ -517,13 +523,19 @@ function LineRow({
         />
       </td>
       <td className="py-1 pr-2">
-        <input
-          type="number"
-          step="0.01"
+        {/* F8（または「履歴」）でこの仕入先からこの商品を仕入れた履歴 */}
+        <PriceHistoryInput
           value={line.cost_price}
-          onChange={(e) => onChange(line.key, { cost_price: e.target.value })}
-          aria-label="仕入単価"
-          className="input"
+          onChange={(v) => onChange(line.key, { cost_price: v })}
+          ariaLabel="仕入単価"
+          hint="F8でこの仕入先からの仕入履歴"
+          title={`仕入履歴: ${supplierName || supplierCode} ／ ${line.product_name || line.product_code}`}
+          labels={{ price: "仕入単価" }}
+          load={async () =>
+            supplierCode.trim()
+              ? searchPurchasePriceHistory(supplierCode, line.product_code, line.product_name)
+              : { message: "先に仕入先を入力してください。" }
+          }
         />
       </td>
       <td className="py-2 pr-2 text-right text-slate-700">{Math.round(costAmount).toLocaleString()}</td>
