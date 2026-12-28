@@ -1,4 +1,5 @@
 import { chromium } from "playwright";
+import { SLIP_ZERO_FONT_FACE } from "@/lib/print/slip-zero-font";
 import { halfWidthCount } from "@/lib/text-width";
 
 // 伝票PDF出力（請求書・納品書・見積書）の共通ヘルパー。
@@ -80,7 +81,8 @@ export function unitPriceStr(n: { toString(): string } | number | null | undefin
 // 2026-12 まではBIZ UDゴシックだったが、線が太く「もっさりしている」とのことで、線の細いIPAゴシックにそろえた。
 // IPAゴシックが無い環境では、同じく等幅のBIZ UDゴシックで代わりに印刷する。
 // 文字幅が一定なので、文字数から印刷幅を正確に見積もれる（fitText）。
-export const SLIP_FONT = `"IPAGothic", "IPAゴシック", "BIZ UDGothic", "BIZ UDゴシック", monospace`;
+// 半角の「0」だけは、IPAゴシックの0から斜線を取り除いた SlipZero で印刷する（slip-zero-font.ts）。
+export const SLIP_FONT = `"SlipZero", "IPAGothic", "IPAゴシック", "BIZ UDGothic", "BIZ UDゴシック", monospace`;
 
 const PX_PER_MM = 96 / 25.4;
 
@@ -122,6 +124,7 @@ export function slipCompanyHtml(company: CompanySettings | null): string {
 
 // 納品書・見積書の共通スタイル（フォントと自社の表記）
 export const SLIP_BASE_STYLE = `
+  ${SLIP_ZERO_FONT_FACE}
   @page { size: A4; margin: 0; }
   html, body { font-family: ${SLIP_FONT}; color: #000; }
   th { font-weight: 400; }
