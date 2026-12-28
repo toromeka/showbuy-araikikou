@@ -7,6 +7,7 @@ import {
   updateSalesVoucher,
   searchProducts,
   searchSalesPriceHistory,
+  getQuotationForSales,
   type ProductSearchResult,
   type SalesPriceHistoryRow,
   type SalesVoucherInput,
@@ -143,6 +144,63 @@ export function SalesVoucherForm({
     setLines((prev) => [...prev, emptyLine()]);
   }
 
+  // 見積書から反映: 見積書の明細を、入力中の明細の後ろに足す（空の明細行は詰める）。最後に空の行を1つ足して続けて入力できるようにする
+  const [quotationNo, setQuotationNo] = useState("");
+  const [quotationMessage, setQuotationMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [isQuotationPending, startQuotation] = useTransition();
+
+  function applyQuotation() {
+    setQuotationMessage(null);
+    startQuotation(async () => {
+      const r = await getQuotationForSales(quotationNo);
+      if (!r.quotation) {
+        setQuotationMessage({ ok: false, text: r.error ?? "見積書を読み込めませんでした。" });
+        return;
+      }
+      const qt = r.quotation;
+      if (customerCode && customerCode !== qt.customer_code) {
+        const ok = confirm(
+          `見積書 ${qt.voucher_no} の得意先（${qt.customer_code} ${qt.customer_name}）は、入力中の得意先（${customerCode}）と違います。\nこのまま明細だけ反映しますか？`,
+        );
+        if (!ok) return;
+      }
+      // 見出し行（階層タイプ）と、数量の無い行（注記・空行）は、売上伝票に入れても保存されないため入れない
+      const usable = qt.lines.filter((l) => l.level === 0 && l.product_name.trim() && Number(l.quantity));
+      const skipped = qt.lines.filter((l) => !(l.level === 0 && l.product_name.trim() && Number(l.quantity))).filter((l) => l.product_name.trim()).length;
+      let truncated = 0;
+      const fit = (v: string) => {
+        const t = truncateToHalfWidth(v, DELIVERY_NOTE_NAME_MAX);
+        if (t !== v) truncated++;
+        return t;
+      };
+      const newLines: LineState[] = usable.map((l) => ({
+        ...emptyLine(),
+        product_code: l.product_code ?? "",
+        product_name: fit(l.product_name),
+        spec: fit(l.spec ?? ""),
+        unit: l.unit ?? "",
+        quantity: l.quantity ?? "1",
+        cost_price: l.cost_price ?? "",
+        sale_price: l.quote_price ?? "",
+      }));
+      if (newLines.length === 0) {
+        setQuotationMessage({ ok: false, text: `見積書 ${qt.voucher_no} に、数量のある明細がありません。` });
+        return;
+      }
+      if (!customerCode) handleCustomerChange(qt.customer_code);
+      setLines((prev) => [...prev.filter((l) => l.product_name.trim() || l.product_code.trim()), ...newLines, emptyLine()]);
+      const notes = [
+        skipped > 0 ? `見出し・注記など数量の無い行${skipped}行は入れていません` : "",
+        truncated > 0 ? `品名・規格が納品書に印刷できる文字数を超える${truncated}か所は切り詰めました` : "",
+      ].filter(Boolean);
+      setQuotationMessage({
+        ok: true,
+        text: `見積書 ${qt.voucher_no}（${qt.customer_name}${qt.project_name ? `・${qt.project_name}` : ""}）の明細${newLines.length}行を反映しました。${notes.length ? `（${notes.join("。")}）` : ""}`,
+      });
+      setQuotationNo("");
+    });
+  }
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -254,7 +312,42 @@ export function SalesVoucherForm({
       </section>
 
       <section className="rounded-lg border border-slate-200 bg-white p-6">
-        <h2 className="mb-4 text-sm font-bold text-slate-600">明細</h2>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-sm font-bold text-slate-600">明細</h2>
+          <div className="flex items-center gap-2">
+            <label htmlFor="quotation-no" className="text-xs text-slate-500">
+              見積書番号
+            </label>
+            <input
+              id="quotation-no"
+              value={quotationNo}
+              onChange={(e) => setQuotationNo(e.target.value)}
+              onKeyDown={(e) => {
+                // フォームの送信を防ぎ、Enterでも反映する
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  if (quotationNo.trim()) applyQuotation();
+                }
+              }}
+              placeholder="例: 000123"
+              className="input w-32"
+              aria-label="見積書番号"
+            />
+            <button
+              type="button"
+              onClick={applyQuotation}
+              disabled={isQuotationPending || !quotationNo.trim()}
+              className="rounded border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+            >
+              {isQuotationPending ? "読み込み中..." : "反映"}
+            </button>
+          </div>
+        </div>
+        {quotationMessage && (
+          <p className={`mb-3 rounded px-3 py-2 text-xs ${quotationMessage.ok ? "bg-green-50 text-green-700" : "bg-red-50 text-red-600"}`}>
+            {quotationMessage.text}
+          </p>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full min-w-[960px] text-sm">
             <thead className="text-left text-xs text-slate-500">
