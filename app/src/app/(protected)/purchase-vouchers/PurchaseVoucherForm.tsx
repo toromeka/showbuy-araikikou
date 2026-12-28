@@ -1,6 +1,6 @@
 "use client";
 
-import { handleVoucherEnter } from "@/lib/form-enter";
+import { handleLineEnter, useAddLineAndFocus } from "@/lib/form-enter";
 import { halfWidthFormHandlers } from "@/lib/halfwidth";
 import { UnitInput } from "@/components/UnitInput";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -137,6 +137,13 @@ export function PurchaseVoucherForm({
     setLines((prev) => (prev.length > 1 ? prev.filter((l) => l.key !== key) : prev));
   }
 
+  // Enterでのカーソルの順番: 仕入先 → 明細の商品コード → 商品名 → 単位 → 数量 → 仕入単価 → 備考 →
+  // 次の明細行の商品コード（最後の行なら行を1つ足す）。伝票日付・担当者・規格などはクリックやTabで入る
+  const addLineAndFocus = useAddLineAndFocus(lines.length, addLine);
+  function handlePurchaseEnter(e: React.KeyboardEvent<HTMLFormElement>) {
+    handleLineEnter(e, PURCHASE_LINE_ENTER_ORDER, (i) => !lines[i]?.product_code.trim() && !lines[i]?.product_name.trim(), addLineAndFocus);
+  }
+
   function addLine() {
     setLines((prev) => [...prev, emptyLine()]);
   }
@@ -183,7 +190,7 @@ export function PurchaseVoucherForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} onKeyDown={handleVoucherEnter} {...halfWidthFormHandlers} className="space-y-6">
+    <form onSubmit={handleSubmit} onKeyDown={handlePurchaseEnter} {...halfWidthFormHandlers} className="space-y-6">
       <section className="rounded-lg border border-slate-200 bg-white p-6">
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <label className="block">
@@ -195,6 +202,7 @@ export function PurchaseVoucherForm({
                 onKeyDown={openOnF8(() => setSupplierDialogOpen(true))}
                 placeholder="コード入力 or F8で検索"
                 data-halfwidth
+                data-nav="customer"
                 autoFocus={mode === "create"}
                 required
                 className="input min-w-0 flex-1"
@@ -343,6 +351,8 @@ export function PurchaseVoucherForm({
   );
 }
 
+const PURCHASE_LINE_ENTER_ORDER = ["商品コード", "商品名", "単位", "数量", "仕入単価", "備考"];
+
 function LineRow({
   line,
   onChange,
@@ -402,7 +412,7 @@ function LineRow({
   const costAmount = qty * costPrice;
 
   return (
-    <tr className="border-t border-slate-100 align-top">
+    <tr className="border-t border-slate-100 align-top" data-line={line.key}>
       <td className="py-1 pr-2">
         <ProductCodeInput
           code={line.product_code}
@@ -419,6 +429,7 @@ function LineRow({
             onFocus={() => results.length > 0 && setOpen(true)}
             onBlur={() => setTimeout(() => setOpen(false), 150)}
             onKeyDown={openOnF8(() => setDialogOpen(true))}
+            aria-label="商品名"
             placeholder={
               line.product_code === HANDWRITE_PRODUCT_CODE ? "品名を入力" : "商品名 or コードで検索（F8で検索ダイアログ）"
             }
@@ -465,6 +476,7 @@ function LineRow({
         <input
           value={line.spec}
           onChange={(e) => onChange(line.key, { spec: e.target.value })}
+          aria-label="規格"
           className="input"
         />
       </td>
@@ -483,6 +495,7 @@ function LineRow({
           step="0.001"
           value={line.quantity}
           onChange={(e) => onChange(line.key, { quantity: e.target.value })}
+          aria-label="数量"
           className="input"
         />
       </td>
@@ -492,6 +505,7 @@ function LineRow({
           step="0.01"
           value={line.cost_price}
           onChange={(e) => onChange(line.key, { cost_price: e.target.value })}
+          aria-label="仕入単価"
           className="input"
         />
       </td>
@@ -500,6 +514,7 @@ function LineRow({
         <input
           value={line.note}
           onChange={(e) => onChange(line.key, { note: e.target.value })}
+          aria-label="備考"
           className="input"
         />
       </td>

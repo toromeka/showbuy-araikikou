@@ -16,7 +16,7 @@ import { SearchButton, SearchDialog, openOnF8 } from "@/components/SearchDialog"
 import { PriceHistoryDialog } from "@/components/PriceHistoryDialog";
 import { UnitInput } from "@/components/UnitInput";
 import { PrintOnSaveCheckbox, printAfterSave, usePrintOnSave } from "@/components/PrintOnSave";
-import { handleVoucherEnter } from "@/lib/form-enter";
+import { handleLineEnter, useAddLineAndFocus } from "@/lib/form-enter";
 import { halfWidthFormHandlers } from "@/lib/halfwidth";
 import { PrintWidthInput } from "@/components/PrintWidthInput";
 import { DELIVERY_NOTE_NAME_MAX, truncateToHalfWidth } from "@/lib/text-width";
@@ -154,50 +154,9 @@ export function SalesVoucherForm({
 
   // Enterでのカーソルの順番: 得意先 → 明細の商品コード → 商品名 → 単位 → 数量 → 仕入単価 → 売上単価 → 備考1 → 備考2 →
   // 次の明細行の商品コード（最後の行なら行を1つ足す）。伝票日付・見積書番号・担当者・規格はクリックやTabで入る
-  const focusNewLine = useRef(false);
-  useEffect(() => {
-    if (!focusNewLine.current) return;
-    focusNewLine.current = false;
-    const rows = document.querySelectorAll<HTMLElement>("tr[data-line]");
-    rows[rows.length - 1]?.querySelector<HTMLInputElement>(`input[aria-label="商品コード"]`)?.focus();
-  }, [lines.length]);
-
+  const addLineAndFocus = useAddLineAndFocus(lines.length, addLine);
   function handleSalesEnter(e: React.KeyboardEvent<HTMLFormElement>) {
-    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-    const t = e.target as HTMLElement;
-    const focusIn = (row: Element | undefined, label: string) =>
-      row?.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)?.focus();
-    const rows = Array.from(e.currentTarget.querySelectorAll("tr[data-line]"));
-    if (t.dataset.nav === "customer") {
-      e.preventDefault();
-      // まだ何も入っていない明細行の商品コードへ（無ければ行を足す）
-      const empty = rows.find((r, i) => !lines[i]?.product_code.trim() && !lines[i]?.product_name.trim());
-      if (empty) focusIn(empty, "商品コード");
-      else {
-        focusNewLine.current = true;
-        addLine();
-      }
-      return;
-    }
-    const row = t.closest("tr[data-line]");
-    const label = t.getAttribute("aria-label") ?? "";
-    const i = LINE_ENTER_ORDER.indexOf(label);
-    if (row && i >= 0) {
-      // 商品コードの欄は自分でEnterを使う（商品を引く）が、カーソルはここで次へ移す
-      e.preventDefault();
-      if (i < LINE_ENTER_ORDER.length - 1) {
-        focusIn(row, LINE_ENTER_ORDER[i + 1]);
-        return;
-      }
-      const at = rows.indexOf(row);
-      if (at < rows.length - 1) focusIn(rows[at + 1], "商品コード");
-      else {
-        focusNewLine.current = true;
-        addLine();
-      }
-      return;
-    }
-    handleVoucherEnter(e);
+    handleLineEnter(e, LINE_ENTER_ORDER, (i) => !lines[i]?.product_code.trim() && !lines[i]?.product_name.trim(), addLineAndFocus);
   }
 
   // 見積書から反映: 見積書の明細を、入力中の明細の後ろに足す（空の明細行は詰める）。最後に空の行を1つ足して続けて入力できるようにする
