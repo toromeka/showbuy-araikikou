@@ -7,6 +7,7 @@ import { checkProductCodes } from "@/lib/product-validation";
 import { roundByMethod } from "@/lib/tax";
 import { withVoucherNoRetry } from "@/lib/voucher-number";
 import { HANDWRITE_PRODUCT_CODE } from "@/lib/product-codes";
+import { toHalfWidth } from "@/lib/halfwidth";
 
 export type SalesVoucherLineInput = {
   product_code?: string | null;
@@ -264,7 +265,7 @@ export async function searchProducts(query: string): Promise<ProductSearchResult
 // 明細の商品コード欄に直接入力されたコードから商品を引く（有効な商品のみ・完全一致）。
 // 売上・仕入・見積の各伝票の明細入力で共通に使う。
 export async function findProductByCode(code: string): Promise<ProductSearchResult | null> {
-  const c = code.trim();
+  const c = toHalfWidth(code).trim();
   if (c.length === 0) return null;
   const p = await prisma.products.findFirst({
     where: { code: c, is_active: true },
@@ -369,7 +370,7 @@ export type QuotationForSales = {
 export async function getQuotationForSales(no: string): Promise<{ quotation?: QuotationForSales; error?: string }> {
   const session = await auth();
   if (!session?.user) return { error: "ログインが必要です。" };
-  const q = no.trim();
+  const q = toHalfWidth(no).trim();
   if (!q) return { error: "見積書番号を入力してください。" };
   const candidates = /^\d+$/.test(q) && q.length < 6 ? [q, q.padStart(6, "0")] : [q];
   const quotation = await prisma.quotations.findFirst({

@@ -17,6 +17,7 @@ import { PriceHistoryDialog } from "@/components/PriceHistoryDialog";
 import { UnitInput } from "@/components/UnitInput";
 import { PrintOnSaveCheckbox, printAfterSave, usePrintOnSave } from "@/components/PrintOnSave";
 import { handleVoucherEnter } from "@/lib/form-enter";
+import { halfWidthFormHandlers } from "@/lib/halfwidth";
 import { PrintWidthInput } from "@/components/PrintWidthInput";
 import { DELIVERY_NOTE_NAME_MAX, truncateToHalfWidth } from "@/lib/text-width";
 import { ClosingNotice } from "@/components/ClosingNotice";
@@ -251,7 +252,7 @@ export function SalesVoucherForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} onKeyDown={handleVoucherEnter} className="space-y-6">
+    <form onSubmit={handleSubmit} onKeyDown={handleVoucherEnter} {...halfWidthFormHandlers} className="space-y-6">
       <section className="rounded-lg border border-slate-200 bg-white p-6">
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1.6fr)_auto]">
           <label className="block">
@@ -262,6 +263,7 @@ export function SalesVoucherForm({
                 onChange={(e) => handleCustomerChange(e.target.value)}
                 onKeyDown={openOnF8(() => setCustomerDialogOpen(true))}
                 placeholder="コード入力 or F8で検索"
+                data-halfwidth
                 autoFocus={mode === "create"}
                 required
                 className="input min-w-0 flex-1"
@@ -293,12 +295,13 @@ export function SalesVoucherForm({
                 onChange={(e) => setQuotationNo(e.target.value)}
                 onKeyDown={(e) => {
                   // フォームの送信を防ぎ、Enterでも反映する
-                  if (e.key === "Enter") {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     if (quotationNo.trim()) applyQuotation();
                   }
                 }}
                 placeholder="例: 000123"
+                data-halfwidth
                 className="input min-w-0 flex-1"
                 aria-label="見積書番号"
               />

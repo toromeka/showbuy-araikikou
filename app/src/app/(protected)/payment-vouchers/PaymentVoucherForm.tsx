@@ -1,6 +1,7 @@
 "use client";
 
 import { handleVoucherEnter } from "@/lib/form-enter";
+import { halfWidthFormHandlers } from "@/lib/halfwidth";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -132,7 +133,7 @@ export function PaymentVoucherForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} onKeyDown={handleVoucherEnter} className="space-y-6">
+    <form onSubmit={handleSubmit} onKeyDown={handleVoucherEnter} {...halfWidthFormHandlers} className="space-y-6">
       <section className="rounded-lg border border-slate-200 bg-white p-6">
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <label className="block">
@@ -143,6 +144,7 @@ export function PaymentVoucherForm({
                 onChange={(e) => setSupplierCode(e.target.value)}
                 onKeyDown={openOnF8(() => setSupplierDialogOpen(true))}
                 placeholder="コード入力 or F8で検索"
+                data-halfwidth
                 autoFocus={mode === "create"}
                 required
                 className="input min-w-0 flex-1"

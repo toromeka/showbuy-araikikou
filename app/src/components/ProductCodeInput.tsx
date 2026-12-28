@@ -55,7 +55,8 @@ export function ProductCodeInput({
           }}
           onBlur={resolve}
           onKeyDown={(e) => {
-            if (e.key === "Enter") {
+            // 日本語入力の確定のEnterは除く（確定後に全角→半角に直してから引く）
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
               // フォーム送信を防ぎ、その場でコードを確定する
               e.preventDefault();
               void resolve();
@@ -64,6 +65,7 @@ export function ProductCodeInput({
             openOnF8(() => setDialogOpen(true))(e);
           }}
           placeholder="F8キーで検索"
+          data-halfwidth
           aria-label="商品コード"
           className={`input min-w-0 flex-1 font-mono ${notFound ? "border-red-400" : ""}`}
         />
