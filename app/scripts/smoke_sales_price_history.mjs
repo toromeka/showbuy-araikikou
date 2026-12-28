@@ -111,7 +111,7 @@ try {
 
   // 4. スマホ向けの「履歴」ボタン
   await newVoucher("0007", PRODUCT);
-  await page.locator('button:has-text("履歴")').first().click();
+  await page.locator('td:has(input[aria-label="売上単価"]) button:has-text("履歴")').first().click();
   await dialog.locator("tbody tr", { hasText: "T93" }).first().waitFor({ timeout: 15000 });
   const other = await dialog.locator("tbody tr").allTextContents();
   log("history button opens the same list (customer 0007)", other.length === 1 && other[0].includes("9,999"), JSON.stringify(other));

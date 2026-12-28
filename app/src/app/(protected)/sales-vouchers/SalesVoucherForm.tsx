@@ -10,11 +10,11 @@ import {
   searchSalesPriceHistory,
   getQuotationForSales,
   type ProductSearchResult,
-  type SalesPriceHistoryRow,
   type SalesVoucherInput,
 } from "@/lib/actions/sales-vouchers";
 import { SearchButton, SearchDialog, openOnF8 } from "@/components/SearchDialog";
-import { PriceHistoryDialog } from "@/components/PriceHistoryDialog";
+import { PriceHistoryInput } from "@/components/PriceHistoryDialog";
+import { searchPurchasePriceHistory } from "@/lib/actions/purchase-vouchers";
 import { UnitInput } from "@/components/UnitInput";
 import { PrintOnSaveCheckbox, printAfterSave, usePrintOnSave } from "@/components/PrintOnSave";
 import { handleLineEnter, useAddLineAndFocus } from "@/lib/form-enter";
@@ -501,38 +501,6 @@ function LineRow({
   onChange: (key: string, patch: Partial<LineState>) => void;
   onRemove: (key: string) => void;
 }) {
-  // 売上単価の欄でF8: この得意先にこの商品を売った履歴
-  const [histOpen, setHistOpen] = useState(false);
-  const [histLoading, setHistLoading] = useState(false);
-  const [histRows, setHistRows] = useState<SalesPriceHistoryRow[]>([]);
-  const [histMessage, setHistMessage] = useState<string | null>(null);
-  const priceRef = useRef<HTMLInputElement>(null);
-
-  async function openHistory() {
-    setHistRows([]);
-    setHistOpen(true);
-    if (!customerCode.trim()) {
-      setHistMessage("先に得意先を入力してください。");
-      return;
-    }
-    if (!line.product_code.trim() && !line.product_name.trim()) {
-      setHistMessage("先に商品を入力してください。");
-      return;
-    }
-    setHistMessage(null);
-    setHistLoading(true);
-    try {
-      setHistRows(await searchSalesPriceHistory(customerCode, line.product_code, line.product_name));
-    } finally {
-      setHistLoading(false);
-    }
-  }
-
-  function closeHistory() {
-    setHistOpen(false);
-    setTimeout(() => priceRef.current?.focus(), 0);
-  }
-
   const [query, setQuery] = useState(line.product_name);
   const [results, setResults] = useState<ProductSearchResult[]>([]);
   const [open, setOpen] = useState(false);
@@ -676,42 +644,34 @@ function LineRow({
         />
       </td>
       <td className="py-1 pr-2">
-        <input
-          type="number"
-          step="0.01"
+        {/* F8（または「履歴」）でこの商品を仕入れた履歴（仕入先は問わない） */}
+        <PriceHistoryInput
           value={line.cost_price}
-          onChange={(e) => onChange(line.key, { cost_price: e.target.value })}
-          aria-label="仕入単価"
-          className="input"
+          onChange={(v) => onChange(line.key, { cost_price: v })}
+          ariaLabel="仕入単価"
+          hint="F8でこの商品の仕入履歴"
+          title={`仕入履歴: ${line.product_name || line.product_code}`}
+          labels={{ price: "仕入単価", partner: "仕入先" }}
+          load={() => searchPurchasePriceHistory(null, line.product_code, line.product_name)}
         />
       </td>
       <td className="py-1 pr-2">
-        <input
-          ref={priceRef}
-          type="number"
-          step="0.01"
+        {/* F8（または「履歴」）でこの得意先にこの商品を売った履歴 */}
+        <PriceHistoryInput
           value={line.sale_price}
-          onChange={(e) => onChange(line.key, { sale_price: e.target.value })}
-          onKeyDown={openOnF8(openHistory)}
-          title="F8でこの得意先への売上履歴"
-          aria-label="売上単価"
-          className="input"
-        />
-        {/* スマホ・タブレットにはF8キーが無いため、押して開くこともできる */}
-        <button type="button" onClick={openHistory} className="mt-0.5 text-xs text-blue-600 hover:underline" title="この得意先への売上履歴（F8）">
-          履歴
-        </button>
-        <PriceHistoryDialog
-          open={histOpen}
+          onChange={(v) => onChange(line.key, { sale_price: v })}
+          ariaLabel="売上単価"
+          hint="F8でこの得意先への売上履歴"
           title={`売上履歴: ${customerName || customerCode} ／ ${line.product_name || line.product_code}`}
-          loading={histLoading}
-          rows={histRows}
-          message={histMessage}
-          onSelect={(r) => {
-            onChange(line.key, { sale_price: r.sale_price ?? "" });
-            closeHistory();
+          labels={{ price: "売上単価", subPrice: "原価単価" }}
+          load={async () => {
+            if (!customerCode.trim()) return { message: "先に得意先を入力してください。" };
+            if (!line.product_code.trim() && !line.product_name.trim()) return { message: "先に商品を入力してください。" };
+            const rows = await searchSalesPriceHistory(customerCode, line.product_code, line.product_name);
+            return {
+              rows: rows.map((r) => ({ ...r, price: r.sale_price, subPrice: r.cost_price })),
+            };
           }}
-          onClose={closeHistory}
         />
       </td>
       <td className="py-2 pr-4 text-right text-slate-700">{Math.round(saleAmount).toLocaleString()}</td>

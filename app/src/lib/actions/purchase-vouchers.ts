@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { HANDWRITE_PRODUCT_CODE } from "@/lib/product-codes";
+import type { PriceHistoryItem } from "@/components/PriceHistoryDialog";
 import {
   computePurchaseLines,
   getEffectiveTaxRate,
@@ -140,4 +142,56 @@ export async function searchPurchaseProducts(query: string): Promise<PurchasePro
     unit_code: p.unit_code,
     standard_cost: p.standard_cost != null ? p.standard_cost.toString() : null,
   }));
+}
+
+// 仕入単価の欄でF8: この商品を仕入れた履歴（仕入伝票の明細）。新しい順に最大50件。
+// supplierCode を渡すとその仕入先からの仕入だけ（仕入伝票）、渡さなければ全仕入先（売上伝票）。
+// 手書き商品（コード "1"）は商品名も一致するものだけ。
+export async function searchPurchasePriceHistory(
+  supplierCode: string | null,
+  productCode: string,
+  productName: string,
+): Promise<{ rows?: PriceHistoryItem[]; message?: string }> {
+  const session = await auth();
+  if (!session?.user) return { message: "ログインしてください。" };
+  const supplier = supplierCode?.trim() ?? null;
+  const code = productCode.trim();
+  const name = productName.trim();
+  if (supplierCode !== null && !supplier) return { message: "先に仕入先を入力してください。" };
+  if (!code && !name) return { message: "先に商品を入力してください。" };
+  const productWhere =
+    code && code !== HANDWRITE_PRODUCT_CODE
+      ? { product_code: code }
+      : code === HANDWRITE_PRODUCT_CODE
+        ? { product_code: code, product_name: name }
+        : { product_name: name };
+  const lines = await prisma.purchase_voucher_lines.findMany({
+    where: { ...productWhere, ...(supplier ? { purchase_vouchers: { supplier_code: supplier } } : {}) },
+    orderBy: [{ purchase_vouchers: { voucher_date: "desc" } }, { purchase_vouchers: { voucher_no: "desc" } }, { line_no: "asc" }],
+    take: 50,
+    select: {
+      id: true,
+      product_name: true,
+      spec: true,
+      quantity: true,
+      unit: true,
+      cost_price: true,
+      note: true,
+      purchase_vouchers: { select: { voucher_no: true, voucher_date: true, suppliers: { select: { name1: true } } } },
+    },
+  });
+  return {
+    rows: lines.map((l) => ({
+      key: l.id.toString(),
+      voucher_no: l.purchase_vouchers.voucher_no,
+      voucher_date: l.purchase_vouchers.voucher_date.toISOString().slice(0, 10),
+      partner: l.purchase_vouchers.suppliers.name1,
+      product_name: l.product_name,
+      spec: l.spec,
+      quantity: l.quantity.toString(),
+      unit: l.unit,
+      price: l.cost_price != null ? l.cost_price.toString() : null,
+      note: l.note ?? "",
+    })),
+  };
 }
